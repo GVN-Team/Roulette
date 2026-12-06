@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "deploy": "wrangler pages deploy . --project-name roulette-api"
+    "deploy": "node deploy.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
