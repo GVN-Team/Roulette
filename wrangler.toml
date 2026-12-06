@@ -1,0 +1,6 @@
+name = "roulette-gvn-backend"
+compatibility_date = "2026-12-07"
+pages_build_output_dir = "public"
+
+[vars]
+FIREBASE_PROJECT_ID = "roulette-gvn"

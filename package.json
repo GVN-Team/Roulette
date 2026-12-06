@@ -1,0 +1,12 @@
+{
+  "name": "roulette-gvn-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler pages deploy public --project-name roulette-gvn-backend"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
