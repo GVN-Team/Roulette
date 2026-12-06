@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "deploy": "wrangler pages deploy public --project-name roulette-gvn-backend"
+    "deploy": "wrangler pages deploy . --project-name roulette-api"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
