@@ -125,7 +125,7 @@ function errText(e){
   if (c==="auth/popup-closed-by-user") return "ログインがキャンセルされました。もう一度お試しください。";
   if (c==="auth/popup-blocked") return "ポップアップがブロックされました。ブラウザの設定で許可してください。";
   if (c==="auth/unauthorized-domain") return "このサイトのドメインがFirebaseの「承認済みドメイン」に登録されていません。Firebaseコンソール > Authentication > 設定 で追加してください。";
-  if (c==="permission-denied" || c==="firestore/permission-denied") return "保存が拒否されました。開催が終了している、Discord未認証、またはFirestoreのルールが未更新の可能性があります。";
+  if (c==="permission-denied" || c==="firestore/permission-denied") return "操作が拒否されました(permission-denied)。開催が終了している、Discord未認証、またはFirestoreのルールが最新でない可能性があります。";
   return "エラー: " + (c || (e && e.message) || "不明") ;
 }
 
