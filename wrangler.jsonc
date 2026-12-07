@@ -1,0 +1,6 @@
+{
+  // ★ name は、CloudflareのWorkerプロジェクト名と同じにする(違うとビルドが失敗する)
+  "name": "roulette-gvn-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01"
+}
