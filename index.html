@@ -30,6 +30,11 @@ button:disabled{opacity:.5;cursor:default}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .hide{display:none}
 .price{color:var(--gold);font-weight:900}
+.evcard{display:block;text-decoration:none;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:10px}
+.evcard:hover,.evcard:focus-visible{border-color:var(--gold)}
+.evcard b{display:block;font-size:17px;color:var(--gold)}
+.evcard span{display:block;color:var(--sub);font-size:14px;margin-top:2px}
+.evcard i{display:block;font-style:normal;color:var(--mint);font-size:14px;margin-top:6px}
 </style>
 </head>
 <body>
@@ -37,6 +42,7 @@ button:disabled{opacity:.5;cursor:default}
 <h1>ななにールーレット</h1>
 
 <section class="box" id="eventBox">
+<a id="backLink" href="/" class="hide" style="display:inline-block;margin-bottom:8px;font-size:14px">← イベント一覧へ</a>
 <h2 id="evTitle">読み込み中…</h2>
 <div id="evDesc"></div>
 <div class="msg err" id="evErr"></div>
@@ -52,7 +58,6 @@ button:disabled{opacity:.5;cursor:default}
 <li><a href="https://discord.gg/ZwSvnS6H5d" target="_blank" rel="noopener">Discordサーバー</a>に参加する</li>
 <li><a href="https://gvn-org-chat.onrender.com" target="_blank" rel="noopener">Chatter</a>に登録する(ゲストアカウントは不可。通常のアカウントを作ってください)</li>
 </ol>
-<small>達成したら、TikTokのDMへ「Chatterの登録画面」と「Discordに参加している画面」のスクリーンショットを送ってください。</small>
 </section>
 
 <section class="box">
@@ -97,7 +102,7 @@ button:disabled{opacity:.5;cursor:default}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich } from "/rich.js";
 
 const app = initializeApp({
@@ -138,8 +143,28 @@ let ev = null, myEntry = null, editing = false;
 const entryRef = uid => doc(db, "entries", link + "__" + uid);
 const isOpen = () => ev && ev.status === "open";
 
+const plain = t => String(t || "").split(/\r?\n/).map(l => l.trim()).find(l => l) ?.replace(/^#+\s*/, "").replace(/\{([^{}]+?),\s*link=[^{}]+\}/g, "$1").replace(/\{\{|\}\}|\*\*/g, "").slice(0, 60) || "";
+
+async function loadList(){
+  $("evTitle").textContent = "開催中のイベント";
+  try {
+    const s = await getDocs(query(collection(db, "events"), where("status", "==", "open")));
+    const rows = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
+    const box = $("evDesc"); box.replaceChildren();
+    if (!rows.length) { $("evErr").textContent = "現在開催中のイベントはありません。"; return; }
+    rows.forEach(r => {
+      const a = document.createElement("a"); a.className = "evcard"; a.href = "/?link=" + encodeURIComponent(r.id);
+      const t = document.createElement("b"); t.textContent = r.title || r.id;
+      const d = document.createElement("span"); d.textContent = plain(r.description);
+      const go = document.createElement("i"); go.textContent = "応募ページを開く →";
+      a.append(t, d, go); box.append(a);
+    });
+  } catch(e){ $("evTitle").textContent = "読み込みに失敗しました"; $("evErr").textContent = errText(e); console.error(e); }
+}
+
 async function loadEvent(){
-  if (!link) { $("evTitle").textContent = "応募リンクが必要です"; $("evErr").textContent = "配布されている応募リンクからアクセスしてください。"; return; }
+  if (!link) return loadList();
+  $("backLink").classList.remove("hide");
   try {
     const s = await getDoc(doc(db, "events", link));
     if (!s.exists()) { $("evTitle").textContent = "イベントが見つかりません"; $("evErr").textContent = "リンクが間違っているか、イベントが削除されました。"; return; }
@@ -247,7 +272,7 @@ $("submitBtn").onclick = async () => {
       const data = { uid: user.uid, name, contact, type: "free", eventId: link, createdAt: serverTimestamp() };
       await setDoc(ref, data);
       myEntry = data; showApplied();
-      say("応募を受け付けました!有料応募を希望する場合や、無料条件のスクショはTikTokのDMへ。", "ok");
+      say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok");
     }
   } catch(e){ say(errText(e), "err"); console.error(e); }
   btn.disabled = false;
