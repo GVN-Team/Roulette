@@ -14,26 +14,32 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Zen Maru Gothi
 main{max-width:640px;margin:0 auto;padding:20px 14px 64px}
 h1{font-size:22px;font-weight:900;color:var(--gold);margin:6px 0 14px}
 h2{font-size:17px;margin:0 0 10px}
+a{color:var(--mint)}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
-button,select,input{font:inherit}
+button,select,input,textarea{font:inherit}
 button{border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;background:var(--gold);color:#241a00}
 button.sub{background:transparent;color:var(--sub);border:1px solid var(--line);padding:6px 10px;font-size:13px}
 button:disabled{opacity:.5}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-select,input{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:16px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+select,input,textarea{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:16px}
+textarea{width:100%;min-height:130px}
 input[type=number]{width:64px}
+input[type=text]{width:100%}
 .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sp{justify-content:space-between}
 .msg{margin-top:8px;font-weight:700}.err{color:var(--err)}.ok{color:var(--mint)}
 .hide{display:none}
 .item{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .item .n{flex:1 1 140px;min-width:0;word-break:break-all}
-.item .c{color:var(--sub);font-size:13px;flex:1 1 100%}
+.item .c{color:var(--sub);font-size:13px;flex:1 1 100%;word-break:break-all}
 canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 .stage{position:relative;max-width:340px;margin:0 auto}
 .pin{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;border-top:22px solid var(--text);z-index:2}
 .winner{text-align:center;font-size:24px;font-weight:900;color:var(--gold);min-height:36px;margin-top:10px;word-break:break-all}
 .sub-t{color:var(--sub);font-size:13px}
+.prev{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;margin-top:6px;min-height:36px}
+.linkbox{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;word-break:break-all;font-size:14px;margin:8px 0}
+label.r{display:inline-flex;align-items:center;gap:4px;margin-right:12px}
 </style>
 </head>
 <body>
@@ -50,6 +56,33 @@ canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 <div class="row sp" style="margin-bottom:10px"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
 
 <section class="box">
+<h2>イベント</h2>
+<div class="row"><select id="evSel" style="flex:1;min-width:0"></select><button class="sub" id="newEvBtn">+ 新しいイベント</button></div>
+<div id="evInfo" class="hide">
+<div class="linkbox" id="evLink"></div>
+<div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="editEvBtn">編集</button><button class="sub" id="toggleEvBtn"></button></div>
+</div>
+<div class="msg" id="evMsg"></div>
+
+<div id="evForm" class="hide" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+<label class="sub-t" for="evTitle">タイトル</label>
+<input type="text" id="evTitle" maxlength="60">
+<label class="sub-t" for="evDesc" style="display:block;margin-top:10px">説明文</label>
+<textarea id="evDesc" placeholder="# 見出し&#10;**太字** や {{太字}}&#10;{表示する文字,link=https://example.com}"></textarea>
+<div class="sub-t">書き方:行頭の # / ## / ### で大きい見出し、**文字** か {{文字}} で太字、{表示する文字,link=URL} でリンク</div>
+<div class="prev" id="evPrev"></div>
+<div id="slugBox" style="margin-top:10px">
+<span class="sub-t">リンクの種類:</span>
+<label class="r"><input type="radio" name="lt" value="random" checked>ランダム</label>
+<label class="r"><input type="radio" name="lt" value="custom">指定</label>
+<input type="text" id="evSlug" class="hide" maxlength="40" placeholder="英数字 - _ のみ(例: summer2026)" style="margin-top:6px">
+</div>
+<div class="row" style="margin-top:12px"><button id="saveEvBtn">作成する</button><button class="sub" id="cancelEvBtn">キャンセル</button></div>
+</div>
+</section>
+
+<div id="evArea" class="hide">
+<section class="box">
 <h2>ルーレット抽選</h2>
 <div class="row" style="margin-bottom:10px">
 <label>無料の口数 <input type="number" id="wFree" value="1" min="0" step="1"></label>
@@ -57,6 +90,7 @@ canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 </div>
 <div class="stage"><div class="pin"></div><canvas id="wheel" width="680" height="680"></canvas></div>
 <div class="winner" id="winner"></div>
+<div style="text-align:center" id="winnerLink"></div>
 <div class="row" style="justify-content:center;margin-top:10px"><button id="spinBtn">ルーレットを回す</button></div>
 <div class="msg" id="spinMsg"></div>
 <div class="sub-t" style="margin-top:6px">当選者を除いて回したいときは、応募者一覧でその人の区分を「除外」にしてください。</div>
@@ -73,12 +107,14 @@ canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 <div id="hist"></div>
 </section>
 </div>
+</div>
 </main>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, getDocs, doc, updateDoc, deleteDoc, addDoc, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { renderRich, contactEl } from "/rich.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyBUjjNiLy0ucpkozK5LWJMqzJWB3WAB7gQ",
@@ -91,14 +127,16 @@ const app = initializeApp({
 const auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props||{}); kids.forEach(k => e.append(k)); return e; };
-const errText = e => (e && e.code === "permission-denied") ? "権限がありません。ログインし直すか、Firestoreルールが管理者用(admin == true)に更新されているか確認してください。" : "エラー: " + ((e && (e.code || e.message)) || "不明");
-
-let entries = [];
-let rot = 0, spinning = false;
+const errText = e => (e && e.code === "permission-denied") ? "権限がありません。ログインし直すか、Firestoreルールが最新(イベント対応版)か確認してください。" : "エラー: " + ((e && (e.code || e.message)) || "不明");
+const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // WorkerのURL。Renderの環境変数 API_URL から、ビルド時に config.js として作られる
 const API_URL = (window.API_URL || "").replace(/\/+$/, "");
 
+let events = [], cur = null, editingId = null, entries = [];
+let rot = 0, spinning = false;
+
+// ── ログイン ──
 async function login(){
   const err = $("loginErr"), btn = $("loginBtn");
   err.textContent = "";
@@ -128,21 +166,100 @@ onAuthStateChanged(auth, async user => {
   $("adminArea").classList.toggle("hide", !user);
   if (!user) return;
   $("who").textContent = "管理者としてログイン中";
-  await load();
+  await loadEvents();
 });
 
-async function load(){
+// ── イベント ──
+const evUrl = id => location.origin + "/?link=" + encodeURIComponent(id);
+const randomSlug = () => { const a = "abcdefghijkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint8Array(10)); return Array.from(r, x => a[x % a.length]).join(""); };
+
+async function loadEvents(keep){
+  try {
+    const s = await getDocs(collection(db, "events"));
+    events = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
+    const sel = $("evSel"); sel.replaceChildren();
+    events.forEach(e => sel.append(el("option", { value: e.id, textContent: (e.title || e.id) + (e.status === "open" ? "" : "(終了)") })));
+    cur = (keep && events.some(e => e.id === keep)) ? keep : (cur && events.some(e => e.id === cur) ? cur : events[0]?.id || null);
+    if (cur) sel.value = cur;
+    await showEvent();
+  } catch(e){ say("evMsg", errText(e), "err"); console.error(e); }
+}
+
+async function showEvent(){
+  const ev = events.find(e => e.id === cur);
+  $("evInfo").classList.toggle("hide", !ev);
+  $("evArea").classList.toggle("hide", !ev);
+  if (!ev) { say("evMsg", "イベントがありません。「+ 新しいイベント」から作成してください。"); entries = []; return; }
+  say("evMsg", "");
+  $("evLink").textContent = evUrl(ev.id);
+  $("toggleEvBtn").textContent = ev.status === "open" ? "応募を終了する" : "応募を再開する";
+  $("winner").textContent = ""; $("winnerLink").replaceChildren();
+  await loadEntries();
+}
+$("evSel").onchange = async () => { cur = $("evSel").value; await showEvent(); };
+$("copyBtn").onclick = async () => {
+  try { await navigator.clipboard.writeText($("evLink").textContent); say("evMsg", "リンクをコピーしました。", "ok"); }
+  catch(e){ say("evMsg", "コピーできませんでした。リンクを長押ししてコピーしてください。", "err"); }
+};
+$("toggleEvBtn").onclick = async () => {
+  const ev = events.find(e => e.id === cur); if (!ev) return;
+  const next = ev.status === "open" ? "closed" : "open";
+  if (next === "closed" && !confirm("応募を終了しますか?(応募・編集ができなくなります)")) return;
+  try { await updateDoc(doc(db, "events", ev.id), { status: next }); await loadEvents(ev.id); }
+  catch(e){ say("evMsg", errText(e), "err"); }
+};
+
+// 作成・編集フォーム
+const lt = () => document.querySelector('input[name="lt"]:checked').value;
+document.querySelectorAll('input[name="lt"]').forEach(r => r.onchange = () => $("evSlug").classList.toggle("hide", lt() !== "custom"));
+$("evDesc").oninput = () => renderRich($("evDesc").value, $("evPrev"));
+function openForm(ev){
+  editingId = ev ? ev.id : null;
+  $("evTitle").value = ev ? ev.title || "" : ""; $("evDesc").value = ev ? ev.description || "" : "";
+  $("slugBox").classList.toggle("hide", !!ev);
+  $("saveEvBtn").textContent = ev ? "変更を保存" : "作成する";
+  renderRich($("evDesc").value, $("evPrev"));
+  $("evForm").classList.remove("hide"); say("evMsg", "");
+}
+$("newEvBtn").onclick = () => openForm(null);
+$("editEvBtn").onclick = () => openForm(events.find(e => e.id === cur));
+$("cancelEvBtn").onclick = () => $("evForm").classList.add("hide");
+$("saveEvBtn").onclick = async () => {
+  const title = $("evTitle").value.trim(), description = $("evDesc").value;
+  if (!title) return say("evMsg", "タイトルを入力してください。", "err");
+  const btn = $("saveEvBtn"); btn.disabled = true;
+  try {
+    if (editingId) {
+      await updateDoc(doc(db, "events", editingId), { title, description });
+      $("evForm").classList.add("hide"); await loadEvents(editingId); say("evMsg", "変更を保存しました。", "ok");
+    } else {
+      let slug;
+      if (lt() === "custom") {
+        slug = $("evSlug").value.trim();
+        if (!/^[A-Za-z0-9_-]{2,40}$/.test(slug) || slug.includes("__")) throw new Error("指定リンクは、英数字と - _ のみ(2〜40文字、__ は不可)で入力してください。");
+        if ((await getDoc(doc(db, "events", slug))).exists()) throw new Error("その指定リンクはすでに使われています。別の文字にしてください。");
+      } else {
+        do { slug = randomSlug(); } while ((await getDoc(doc(db, "events", slug))).exists());
+      }
+      await setDoc(doc(db, "events", slug), { title, description, status: "open", createdAt: serverTimestamp() });
+      $("evForm").classList.add("hide"); await loadEvents(slug); say("evMsg", "イベントを作成しました。上のリンクを配布してください。", "ok");
+    }
+  } catch(e){ say("evMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
+  btn.disabled = false;
+};
+
+// ── 応募者・履歴(選択中のイベントのみ) ──
+async function loadEntries(){
   $("listErr").textContent = "";
   try {
-    const s = await getDocs(collection(db, "entries"));
-    entries = s.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a,b) => (a.createdAt?.seconds||0) - (b.createdAt?.seconds||0));
-    renderList(); drawWheel();
-    const h = await getDocs(query(collection(db, "winners"), orderBy("createdAt", "desc")));
-    renderHist(h.docs.map(d => d.data()));
-  } catch(e){
-    $("listErr").textContent = errText(e); console.error(e);
-  }
+    const s = await getDocs(query(collection(db, "entries"), where("eventId", "==", cur)));
+    entries = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (a.createdAt?.seconds||0) - (b.createdAt?.seconds||0));
+    renderList(); drawWheel(); await loadHist();
+  } catch(e){ $("listErr").textContent = errText(e); console.error(e); }
+}
+async function loadHist(){
+  const h = await getDocs(query(collection(db, "winners"), where("eventId", "==", cur)));
+  renderHist(h.docs.map(d => d.data()).sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0)));
 }
 
 function renderList(){
@@ -162,7 +279,7 @@ function renderList(){
       try { await deleteDoc(doc(db,"entries",en.id)); entries = entries.filter(x => x.id !== en.id); renderList(); drawWheel(); }
       catch(e){ $("listErr").textContent = errText(e); }
     };
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c",textContent:en.contact})));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactEl(en.contact))));
   });
 }
 
@@ -171,10 +288,11 @@ function renderHist(rows){
   if (!rows.length) box.append(el("div", {className:"sub-t", textContent:"まだ当選履歴はありません。"}));
   rows.forEach(r => {
     const t = r.createdAt?.toDate ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c",textContent:r.contact})));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c"}, contactEl(r.contact))));
   });
 }
 
+// ── ルーレット ──
 const weight = en => en.type === "paid" ? Math.max(0, +$("wPaid").value || 0) : en.type === "free" ? Math.max(0, +$("wFree").value || 0) : 0;
 const active = () => entries.filter(e => weight(e) > 0);
 $("wFree").oninput = $("wPaid").oninput = () => drawWheel();
@@ -217,11 +335,11 @@ $("spinBtn").onclick = async () => {
   const pick = Math.random() * total;
   const win = segs.find(s => pick >= s.a0 && pick < s.a1) || segs[segs.length-1];
   const target = win.a0 + (win.a1 - win.a0) * (0.15 + Math.random() * 0.7);
-  const base = -Math.PI/2 - target;
-  const cur = ((rot % (Math.PI*2)) + Math.PI*2) % (Math.PI*2);
-  let end = base; while (end < cur + Math.PI*2*6) end += Math.PI*2;
-  const start = rot, dist = end - ((start % (Math.PI*2)) + Math.PI*2) % (Math.PI*2) + (start - ((start % (Math.PI*2)) + Math.PI*2) % (Math.PI*2));
-  spinning = true; $("spinBtn").disabled = true; $("winner").textContent = "";
+  const TWO = Math.PI * 2, start = rot;
+  const startMod = ((start % TWO) + TWO) % TWO;
+  let endMod = ((-Math.PI/2 - target) % TWO + TWO) % TWO;
+  const end = start + ((endMod - startMod + TWO) % TWO) + TWO * 6;
+  spinning = true; $("spinBtn").disabled = true; $("winner").textContent = ""; $("winnerLink").replaceChildren();
   const T = 5000, t0 = performance.now();
   await new Promise(res => {
     const f = now => {
@@ -232,11 +350,12 @@ $("spinBtn").onclick = async () => {
     requestAnimationFrame(f);
   });
   $("winner").textContent = "🎉 " + win.e.name;
+  const wl = el("div", {style:"margin-top:4px;font-size:16px"}, contactEl(win.e.contact));
+  $("winnerLink").replaceChildren(wl);
   try {
-    await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, type: win.e.type, eventId: "main", createdAt: serverTimestamp() });
-    msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。連絡先: " + win.e.contact;
-    const h = await getDocs(query(collection(db, "winners"), orderBy("createdAt", "desc")));
-    renderHist(h.docs.map(d => d.data()));
+    await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
+    msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。";
+    await loadHist();
   } catch(e){ msg.className = "msg err"; msg.textContent = "結果の保存に失敗しました(" + errText(e) + ")。この画面を閉じる前に当選者をメモしてください。"; console.error(e); }
   spinning = false; $("spinBtn").disabled = false;
 };
