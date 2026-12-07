@@ -1,5 +1,5 @@
 // 管理者ログインAPI: パスワードを照合し、合っていればFirebaseのカスタムトークン(admin権限)を返す
-// 必要なシークレット(type: secret): ADMIN_PASSWORD, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY
+// 必要なシークレット(type: secret): ADMIN_PASSWORD, FIREBASE_SERVICE_ACCOUNT(サービスアカウントのJSONを丸ごと)
 // 任意の変数: ALLOWED_ORIGIN(例: https://あなたのサイト.onrender.com)。未設定だと全サイトから呼べる
 
 const enc = new TextEncoder();
@@ -27,15 +27,24 @@ async function sameString(a, b) {
   return diff === 0;
 }
 
+function loadServiceAccount(env) {
+  let sa;
+  try { sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT); }
+  catch { throw new Error("FIREBASE_SERVICE_ACCOUNT がJSONとして読めません。ダウンロードしたJSONファイルの中身を丸ごと貼ってください"); }
+  if (!sa.client_email || !sa.private_key) throw new Error("JSONに client_email / private_key がありません");
+  return sa;
+}
+
 async function makeCustomToken(env) {
-  const pem = env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n")
+  const sa = loadServiceAccount(env);
+  const pem = sa.private_key.replace(/\\n/g, "\n")
     .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
   const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
   const payload = b64url(enc.encode(JSON.stringify({
-    iss: env.FIREBASE_CLIENT_EMAIL, sub: env.FIREBASE_CLIENT_EMAIL,
+    iss: sa.client_email, sub: sa.client_email,
     aud: "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
     iat: now, exp: now + 3600, uid: "admin", claims: { admin: true },
   })));
@@ -51,7 +60,7 @@ export default {
     if (url.pathname !== "/api/admin-login" || request.method !== "POST")
       return json({ error: "not found" }, 404, origin);
 
-    const missing = ["ADMIN_PASSWORD", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"].filter((k) => !env[k]);
+    const missing = ["ADMIN_PASSWORD", "FIREBASE_SERVICE_ACCOUNT"].filter((k) => !env[k]);
     if (missing.length) {
       console.error("missing secrets:", missing.join(","));
       return json({ error: "サーバーのシークレット未設定: " + missing.join(", ") }, 500, origin);
@@ -69,7 +78,7 @@ export default {
       return json({ token: await makeCustomToken(env) }, 200, origin);
     } catch (e) {
       console.error("token error:", e && e.message);
-      return json({ error: "トークン発行に失敗(FIREBASE_PRIVATE_KEYの形式を確認): " + (e && e.message) }, 500, origin);
+      return json({ error: "トークン発行に失敗: " + (e && e.message) }, 500, origin);
     }
   },
 };
