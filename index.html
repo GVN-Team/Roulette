@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ななにールーレット 応募ページ</title>
+<script src="/config.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
 <style>
 :root{--bg:#14121f;--panel:#1f1b30;--line:#38314f;--text:#f3efff;--sub:#a79fc4;--gold:#ffc93c;--mint:#4dd6c1;--err:#ff7a8a}
@@ -93,8 +94,8 @@ const app = initializeApp({
   messagingSenderId: "231334888261",
   appId: "1:231334888261:web:15936b9432c87f4dee742c"
 });
-// ★ デプロイしたCloudflare WorkerのURLに書き換える(末尾の / は不要)
-const API_URL = "https://ここにWorkerのURL.workers.dev";
+// WorkerのURL。Renderの環境変数 API_URL から、ビルド時に config.js として作られる
+const API_URL = (window.API_URL || "").replace(/\/+$/, "");
 const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = id => document.getElementById(id);
@@ -152,7 +153,7 @@ onAuthStateChanged(auth, async user => {
 $("discordBtn").onclick = async () => {
   const user = auth.currentUser, btn = $("discordBtn");
   if (!user) return say("ログインが切れました。ログインし直してください。", "err");
-  if (API_URL.includes("ここに")) return say("応募ページのコード内の API_URL が未設定です。WorkerのURLを書き込んでください。", "err");
+  if (!API_URL) return say("応募ページの設定(API_URL)が読み込めません。RenderのEnvironmentに API_URL を入れ、Build Command を設定して再デプロイしてください。", "err");
   btn.disabled = true; say("Discordへ移動します…");
   try {
     let res;
