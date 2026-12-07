@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>管理画面 | ななにールーレット</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
+<style>
+:root{--bg:#14121f;--panel:#1f1b30;--line:#38314f;--text:#f3efff;--sub:#a79fc4;--gold:#ffc93c;--mint:#4dd6c1;--err:#ff7a8a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Zen Maru Gothic",system-ui,sans-serif;line-height:1.6}
+main{max-width:640px;margin:0 auto;padding:20px 14px 64px}
+h1{font-size:22px;font-weight:900;color:var(--gold);margin:6px 0 14px}
+h2{font-size:17px;margin:0 0 10px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+button,select,input{font:inherit}
+button{border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;background:var(--gold);color:#241a00}
+button.sub{background:transparent;color:var(--sub);border:1px solid var(--line);padding:6px 10px;font-size:13px}
+button:disabled{opacity:.5}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+select,input{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:16px}
+input[type=number]{width:64px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sp{justify-content:space-between}
+.msg{margin-top:8px;font-weight:700}.err{color:var(--err)}.ok{color:var(--mint)}
+.hide{display:none}
+.item{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.item .n{flex:1 1 140px;min-width:0;word-break:break-all}
+.item .c{color:var(--sub);font-size:13px;flex:1 1 100%}
+canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
+.stage{position:relative;max-width:340px;margin:0 auto}
+.pin{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;border-top:22px solid var(--text);z-index:2}
+.winner{text-align:center;font-size:24px;font-weight:900;color:var(--gold);min-height:36px;margin-top:10px;word-break:break-all}
+.sub-t{color:var(--sub);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>管理画面</h1>
+
+<section class="box" id="loginBox">
+<p style="margin:0 0 10px">管理者パスワードを入力してください。</p>
+<div class="row"><input type="password" id="pw" autocomplete="current-password" style="flex:1;min-width:0"><button id="loginBtn">ログイン</button></div>
+<div class="msg err" id="loginErr"></div>
+</section>
+
+<div id="adminArea" class="hide">
+<div class="row sp" style="margin-bottom:10px"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
+
+<section class="box">
+<h2>ルーレット抽選</h2>
+<div class="row" style="margin-bottom:10px">
+<label>無料の口数 <input type="number" id="wFree" value="1" min="0" step="1"></label>
+<label>有料の口数 <input type="number" id="wPaid" value="1" min="0" step="1"></label>
+</div>
+<div class="stage"><div class="pin"></div><canvas id="wheel" width="680" height="680"></canvas></div>
+<div class="winner" id="winner"></div>
+<div class="row" style="justify-content:center;margin-top:10px"><button id="spinBtn">ルーレットを回す</button></div>
+<div class="msg" id="spinMsg"></div>
+<div class="sub-t" style="margin-top:6px">当選者を除いて回したいときは、応募者一覧でその人の区分を「除外」にしてください。</div>
+</section>
+
+<section class="box">
+<h2>応募者(<span id="count">0</span>人)</h2>
+<div id="list"></div>
+<div class="msg err" id="listErr"></div>
+</section>
+
+<section class="box">
+<h2>当選履歴</h2>
+<div id="hist"></div>
+</section>
+</div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, getDocs, doc, updateDoc, deleteDoc, addDoc, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyBUjjNiLy0ucpkozK5LWJMqzJWB3WAB7gQ",
+  authDomain: "roulette-gvn.firebaseapp.com",
+  projectId: "roulette-gvn",
+  storageBucket: "roulette-gvn.firebasestorage.app",
+  messagingSenderId: "231334888261",
+  appId: "1:231334888261:web:15936b9432c87f4dee742c"
+});
+const auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props||{}); kids.forEach(k => e.append(k)); return e; };
+const errText = e => (e && e.code === "permission-denied") ? "権限がありません。ログインし直すか、Firestoreルールが管理者用(admin == true)に更新されているか確認してください。" : "エラー: " + ((e && (e.code || e.message)) || "不明");
+
+let entries = [];
+let rot = 0, spinning = false;
+
+// ★ デプロイしたCloudflare WorkerのURLに書き換える(末尾の / は不要)
+const API_URL = "https://ここにWorkerのURL.workers.dev";
+
+async function login(){
+  const err = $("loginErr"), btn = $("loginBtn");
+  err.textContent = "";
+  const password = $("pw").value;
+  if (!password) { err.textContent = "パスワードを入力してください。"; return; }
+  if (API_URL.includes("ここに")) { err.textContent = "管理画面のコード内の API_URL が未設定です。WorkerのURLを書き込んでください。"; return; }
+  btn.disabled = true;
+  try {
+    let res;
+    try { res = await fetch(API_URL + "/api/admin-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) }); }
+    catch(e){ throw new Error("Workerに接続できません(URLの間違い、またはCORS設定を確認してください)"); }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) throw new Error("パスワードが違います。");
+    if (res.status === 429) throw new Error("試行回数が多すぎます。しばらく待ってください。");
+    if (!res.ok) throw new Error("サーバーエラー(" + res.status + "): " + (data.error || "原因不明"));
+    await signInWithCustomToken(auth, data.token);
+    $("pw").value = "";
+  } catch(e){ err.textContent = e.message || errText(e); console.error(e); }
+  btn.disabled = false;
+}
+$("loginBtn").onclick = login;
+$("pw").onkeydown = e => { if (e.key === "Enter") login(); };
+$("logoutBtn").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, async user => {
+  $("loginBox").classList.toggle("hide", !!user);
+  $("adminArea").classList.toggle("hide", !user);
+  if (!user) return;
+  $("who").textContent = "管理者としてログイン中";
+  await load();
+});
+
+async function load(){
+  $("listErr").textContent = "";
+  try {
+    const s = await getDocs(collection(db, "entries"));
+    entries = s.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a,b) => (a.createdAt?.seconds||0) - (b.createdAt?.seconds||0));
+    renderList(); drawWheel();
+    const h = await getDocs(query(collection(db, "winners"), orderBy("createdAt", "desc")));
+    renderHist(h.docs.map(d => d.data()));
+  } catch(e){
+    $("listErr").textContent = errText(e); console.error(e);
+  }
+}
+
+function renderList(){
+  $("count").textContent = entries.length;
+  const box = $("list"); box.replaceChildren();
+  if (!entries.length) box.append(el("div", {className:"sub-t", textContent:"まだ応募はありません。"}));
+  entries.forEach(en => {
+    const sel = el("select", {}, el("option",{value:"free",textContent:"無料"}), el("option",{value:"paid",textContent:"有料"}), el("option",{value:"out",textContent:"除外"}));
+    sel.value = en.type;
+    sel.onchange = async () => {
+      try { await updateDoc(doc(db,"entries",en.id), { type: sel.value }); en.type = sel.value; drawWheel(); }
+      catch(e){ $("listErr").textContent = errText(e); sel.value = en.type; }
+    };
+    const del = el("button", {className:"sub", textContent:"削除"});
+    del.onclick = async () => {
+      if (!confirm(en.name + " さんの応募を削除しますか?")) return;
+      try { await deleteDoc(doc(db,"entries",en.id)); entries = entries.filter(x => x.id !== en.id); renderList(); drawWheel(); }
+      catch(e){ $("listErr").textContent = errText(e); }
+    };
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c",textContent:en.contact})));
+  });
+}
+
+function renderHist(rows){
+  const box = $("hist"); box.replaceChildren();
+  if (!rows.length) box.append(el("div", {className:"sub-t", textContent:"まだ当選履歴はありません。"}));
+  rows.forEach(r => {
+    const t = r.createdAt?.toDate ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c",textContent:r.contact})));
+  });
+}
+
+const weight = en => en.type === "paid" ? Math.max(0, +$("wPaid").value || 0) : en.type === "free" ? Math.max(0, +$("wFree").value || 0) : 0;
+const active = () => entries.filter(e => weight(e) > 0);
+$("wFree").oninput = $("wPaid").oninput = () => drawWheel();
+
+const cv = $("wheel"), ctx = cv.getContext("2d");
+const COLORS = ["#ffc93c","#4dd6c1","#ff7a8a","#9b8cff","#7fd36b","#ff9f5a"];
+function segments(){
+  const list = active(), total = list.reduce((s,e) => s + weight(e), 0);
+  let a = 0;
+  return list.map(e => { const w = weight(e) / total * Math.PI * 2; const seg = { e, a0: a, a1: a + w }; a += w; return seg; });
+}
+function drawWheel(){
+  const R = cv.width/2, segs = segments();
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.save(); ctx.translate(R,R); ctx.rotate(rot);
+  if (!segs.length){
+    ctx.fillStyle = "#2b2640"; ctx.beginPath(); ctx.arc(0,0,R-6,0,7); ctx.fill();
+    ctx.restore(); ctx.fillStyle = "#a79fc4"; ctx.font = "bold 30px sans-serif"; ctx.textAlign = "center"; ctx.fillText("対象者がいません", R, R); return;
+  }
+  segs.forEach((s,i) => {
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,R-6,s.a0,s.a1); ctx.closePath();
+    ctx.fillStyle = COLORS[i % COLORS.length]; ctx.fill();
+    ctx.strokeStyle = "#14121f"; ctx.lineWidth = 3; ctx.stroke();
+    if (s.a1 - s.a0 > 0.14){
+      ctx.save(); ctx.rotate((s.a0+s.a1)/2); ctx.textAlign = "right"; ctx.fillStyle = "#1a1330";
+      ctx.font = "bold 30px sans-serif";
+      const n = s.e.name.length > 9 ? s.e.name.slice(0,8) + "…" : s.e.name;
+      ctx.fillText(n, R-28, 10); ctx.restore();
+    }
+  });
+  ctx.restore();
+}
+
+$("spinBtn").onclick = async () => {
+  if (spinning) return;
+  const segs = segments();
+  const msg = $("spinMsg"); msg.className = "msg"; msg.textContent = "";
+  if (!segs.length) { msg.className = "msg err"; msg.textContent = "抽選の対象者がいません。口数が0になっていないか確認してください。"; return; }
+  const total = segs[segs.length-1].a1;
+  const pick = Math.random() * total;
+  const win = segs.find(s => pick >= s.a0 && pick < s.a1) || segs[segs.length-1];
+  const target = win.a0 + (win.a1 - win.a0) * (0.15 + Math.random() * 0.7);
+  const base = -Math.PI/2 - target;
+  const cur = ((rot % (Math.PI*2)) + Math.PI*2) % (Math.PI*2);
+  let end = base; while (end < cur + Math.PI*2*6) end += Math.PI*2;
+  const start = rot, dist = end - ((start % (Math.PI*2)) + Math.PI*2) % (Math.PI*2) + (start - ((start % (Math.PI*2)) + Math.PI*2) % (Math.PI*2));
+  spinning = true; $("spinBtn").disabled = true; $("winner").textContent = "";
+  const T = 5000, t0 = performance.now();
+  await new Promise(res => {
+    const f = now => {
+      const p = Math.min(1, (now - t0) / T), k = 1 - Math.pow(1 - p, 4);
+      rot = start + (end - start) * k; drawWheel();
+      p < 1 ? requestAnimationFrame(f) : res();
+    };
+    requestAnimationFrame(f);
+  });
+  $("winner").textContent = "🎉 " + win.e.name;
+  try {
+    await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, type: win.e.type, eventId: "main", createdAt: serverTimestamp() });
+    msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。連絡先: " + win.e.contact;
+    const h = await getDocs(query(collection(db, "winners"), orderBy("createdAt", "desc")));
+    renderHist(h.docs.map(d => d.data()));
+  } catch(e){ msg.className = "msg err"; msg.textContent = "結果の保存に失敗しました(" + errText(e) + ")。この画面を閉じる前に当選者をメモしてください。"; console.error(e); }
+  spinning = false; $("spinBtn").disabled = false;
+};
+</script>
+</body>
+</html>
