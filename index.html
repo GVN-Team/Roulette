@@ -62,7 +62,12 @@ button:disabled{opacity:.5;cursor:default}
 
 <section class="box hide" id="formBox">
 <div class="row"><span id="who" style="color:var(--sub);font-size:14px"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
-<div id="formArea">
+<div id="discordArea" class="hide">
+<p style="margin:14px 0 4px;font-weight:700">先にDiscordで認証してください</p>
+<small>指定のDiscordサーバーに参加しているか確認します。参加していない場合は、先に<a href="https://discord.gg/ZwSvnS6H5d" target="_blank" rel="noopener">サーバーに参加</a>してください。</small>
+<button id="discordBtn">Discordで認証する</button>
+</div>
+<div id="formArea" class="hide">
 <label for="name">応募者名</label>
 <input id="name" maxlength="30" autocomplete="off">
 <small>偽名でもOKです。公開される名前になります(30文字まで)。</small>
@@ -88,6 +93,8 @@ const app = initializeApp({
   messagingSenderId: "231334888261",
   appId: "1:231334888261:web:15936b9432c87f4dee742c"
 });
+// ★ デプロイしたCloudflare WorkerのURLに書き換える(末尾の / は不要)
+const API_URL = "https://ここにWorkerのURL.workers.dev";
 const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = id => document.getElementById(id);
@@ -98,7 +105,7 @@ function errText(e){
   if (c==="auth/popup-closed-by-user") return "ログインがキャンセルされました。もう一度お試しください。";
   if (c==="auth/popup-blocked") return "ポップアップがブロックされました。ブラウザの設定で許可してください。";
   if (c==="auth/unauthorized-domain") return "このサイトのドメインがFirebaseの「承認済みドメイン」に登録されていません。Firebaseコンソール > Authentication > 設定 で追加してください。";
-  if (c==="permission-denied" || c==="firestore/permission-denied") return "保存が拒否されました。すでに応募済みか、Firestoreのルールが未設定の可能性があります。";
+  if (c==="permission-denied" || c==="firestore/permission-denied") return "保存が拒否されました。すでに応募済み、Discord未認証、またはFirestoreのルールが未更新の可能性があります。";
   return "エラー: " + (c || (e && e.message) || "不明") ;
 }
 
@@ -115,18 +122,47 @@ function showApplied(d){
   say("応募済みです。名前:" + d.name + "(" + t + "応募)", "ok");
 }
 
+const DMSG = {
+  ok: ["Discord認証が完了しました。応募者名と連絡先を入力してください。", "ok"],
+  not_member: ["指定のDiscordサーバーに参加していません。参加してから、もう一度認証してください。", "err"],
+  linked_other: ["このDiscordアカウントは、別のGoogleアカウントで認証済みです。", "err"],
+  denied: ["Discordの認証がキャンセルされました。", "err"],
+  expired: ["認証の有効期限が切れました。もう一度お試しください。", "err"],
+};
+const q = new URLSearchParams(location.search), dres = q.get("discord"), dreason = q.get("reason");
+if (dres) history.replaceState(null, "", location.pathname);
+
 onAuthStateChanged(auth, async user => {
   $("loginBox").classList.toggle("hide", !!user);
   $("formBox").classList.toggle("hide", !user);
   if (!user) return;
   $("who").textContent = user.email || "";
-  $("formArea").classList.remove("hide");
+  $("formArea").classList.add("hide"); $("discordArea").classList.add("hide");
   say("");
   try {
     const s = await getDoc(doc(db, "entries", user.uid));
-    if (s.exists()) showApplied(s.data());
+    if (s.exists()) return showApplied(s.data());
+    const v = await getDoc(doc(db, "discordVerified", user.uid));
+    $(v.exists() ? "formArea" : "discordArea").classList.remove("hide");
+    if (dres === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
+    else if (dres && DMSG[dres]) say(DMSG[dres][0], DMSG[dres][1]);
   } catch(e){ say(errText(e), "err"); console.error(e); }
 });
+
+$("discordBtn").onclick = async () => {
+  const user = auth.currentUser, btn = $("discordBtn");
+  if (!user) return say("ログインが切れました。ログインし直してください。", "err");
+  if (API_URL.includes("ここに")) return say("応募ページのコード内の API_URL が未設定です。WorkerのURLを書き込んでください。", "err");
+  btn.disabled = true; say("Discordへ移動します…");
+  try {
+    let res;
+    try { res = await fetch(API_URL + "/api/discord/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: await user.getIdToken() }) }); }
+    catch(e){ throw new Error("Workerに接続できません(URLの間違い、またはCORS設定を確認してください)"); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error("サーバーエラー(" + res.status + "): " + (data.error || "原因不明"));
+    location.href = data.url;
+  } catch(e){ say(e.message, "err"); btn.disabled = false; }
+};
 
 $("submitBtn").onclick = async () => {
   const user = auth.currentUser;
