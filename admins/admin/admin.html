@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>管理画面 | ななにールーレット</title>
+<script src="/config.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
 <style>
 :root{--bg:#14121f;--panel:#1f1b30;--line:#38314f;--text:#f3efff;--sub:#a79fc4;--gold:#ffc93c;--mint:#4dd6c1;--err:#ff7a8a}
@@ -95,15 +96,15 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 let entries = [];
 let rot = 0, spinning = false;
 
-// ★ デプロイしたCloudflare WorkerのURLに書き換える(末尾の / は不要)
-const API_URL = "https://ここにWorkerのURL.workers.dev";
+// WorkerのURL。Renderの環境変数 API_URL から、ビルド時に config.js として作られる
+const API_URL = (window.API_URL || "").replace(/\/+$/, "");
 
 async function login(){
   const err = $("loginErr"), btn = $("loginBtn");
   err.textContent = "";
   const password = $("pw").value;
   if (!password) { err.textContent = "パスワードを入力してください。"; return; }
-  if (API_URL.includes("ここに")) { err.textContent = "管理画面のコード内の API_URL が未設定です。WorkerのURLを書き込んでください。"; return; }
+  if (!API_URL) { err.textContent = "管理画面の設定(API_URL)が読み込めません。RenderのEnvironmentに API_URL を入れ、Build Command を設定して再デプロイしてください。"; return; }
   btn.disabled = true;
   try {
     let res;
