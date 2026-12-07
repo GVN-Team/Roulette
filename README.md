@@ -1,32 +1,38 @@
-# Roulette GVN Backend (Cloudflare Pages)
+# Roulette GVN Backend — Cloudflare Pages Git deployment
 
-このBackendは **Cloudflare Pages** にデプロイします。通常のWorkersデプロイ (`wrangler deploy`) は使用しません。
+このBackendは **Cloudflare PagesのGit連携による自動デプロイ**を使用します。
+`wrangler pages deploy`、`wrangler deploy`、Deploy command、APIトークンは使用しません。
 
-## Cloudflare側の設定
+## Cloudflare Pagesの設定
 
-Cloudflare Pagesプロジェクトを作成し、GitHubリポジトリ `GVN-Team/Roulette` の `Backend` ブランチを接続してください。
+Cloudflare Dashboardで **Workers & Pages → Create application → Pages → Connect to Git** を選び、
+GitHubリポジトリ `GVN-Team/Roulette` を接続してください。
 
+- Project name: `roulette-api`
 - Production branch: `Backend`
 - Root directory: 空欄
-- Build command: 空欄（ビルド不要）
+- Build command: 空欄
 - Build output directory: `.`
-- Deploy commandを入力する画面がある場合は、必ず `npx wrangler pages deploy . --project-name roulette-api` を指定
+- Deploy command: 設定項目が表示される場合は空欄（入力しない）
 
-**`npx wrangler deploy` は指定しないでください。** これは通常のWorkers用コマンドで、今回のPages構成とは異なります。
+`Backend` ブランチの直下に `_worker.js`、`index.html`、`wrangler.toml` がある状態にしてください。
+GitHubへBackendブランチをPushすると、Cloudflare Pagesが自動でビルド・デプロイします。
 
-Pagesのデプロイが成功すると `https://roulette-api.pages.dev` が発行されます。プロジェクト名 `roulette-api` が既に使用中なら、Pagesプロジェクト名を別名にして、上記コマンドの `--project-name` も同じ名前に変更してください。
-
-## PagesのSecrets / Variables
+## Variables / Secrets
 
 Cloudflare Pages → Settings → Variables and Secrets → Production に設定します。
 
-- `ADMIN_PASSWORD` — Secret
-- `SESSION_SECRET` — Secret（十分に長いランダム文字列）
-- `FIREBASE_SERVICE_ACCOUNT` — Secret（FirebaseサービスアカウントJSON全文）
-- `FIREBASE_API_KEY` — Variable
-- `FIREBASE_PROJECT_ID` — Variable（`roulette-gvn`）
+**Secrets**
+- `ADMIN_PASSWORD` — 管理画面パスワード
+- `SESSION_SECRET` — 十分に長いランダム文字列
+- `FIREBASE_SERVICE_ACCOUNT` — FirebaseサービスアカウントJSON全文
 
-Firebase AuthenticationでGoogleログインを有効化し、Firestoreを作成してください。`firestore.rules` もFirestoreへ適用してください。
+**Variables**
+- `FIREBASE_API_KEY`
+- `FIREBASE_PROJECT_ID` = `roulette-gvn`
+
+Firebase AuthenticationでGoogleログインを有効化し、Firestoreを作成してください。
+`firestore.rules` もFirestoreへ適用してください。
 
 ## API
 
