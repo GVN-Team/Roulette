@@ -1,0 +1,41 @@
+// 説明文の書式を、安全に(innerHTMLを使わずに)表示する
+//   {表示文字,link=https://...}  リンク
+//   {{文字}} または **文字**      太字
+//   # / ## / ###  行頭に付けると見出し(大きい文字)
+const CSS = ".rich .h1{font-size:1.6em;font-weight:900;line-height:1.4;margin:.4em 0 .2em}.rich .h2{font-size:1.35em;font-weight:900;line-height:1.4;margin:.3em 0 .2em}.rich .h3{font-size:1.15em;font-weight:700;margin:.2em 0}.rich .gap{height:.6em}.rich{word-break:break-word}";
+function ensureStyle() {
+  if (document.getElementById("rich-style")) return;
+  const st = document.createElement("style"); st.id = "rich-style"; st.textContent = CSS; document.head.append(st);
+}
+function inline(text, parent) {
+  const re = /\{\{([\s\S]+?)\}\}|\*\*([\s\S]+?)\*\*|\{([^{}]+?),\s*link=([^{}\s]+?)\s*\}/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parent.append(text.slice(last, m.index));
+    if (m[1] !== undefined || m[2] !== undefined) {
+      const b = document.createElement("strong"); inline(m[1] ?? m[2], b); parent.append(b);
+    } else if (/^https?:\/\//i.test(m[4])) {
+      const a = document.createElement("a"); a.href = m[4]; a.textContent = m[3]; a.target = "_blank"; a.rel = "noopener noreferrer"; parent.append(a);
+    } else parent.append(m[0]);
+    last = re.lastIndex;
+  }
+  if (last < text.length) parent.append(text.slice(last));
+}
+export function renderRich(text, root) {
+  ensureStyle(); root.classList.add("rich"); root.replaceChildren();
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const d = document.createElement("div"), h = line.match(/^(#{1,3})\s+(.*)$/);
+    if (h) { d.className = "h" + h[1].length; inline(h[2], d); }
+    else if (!line.trim()) d.className = "gap";
+    else inline(line, d);
+    root.append(d);
+  }
+}
+// 連絡先 → 開けるリンクに変換(メールならそのまま文字、TikTok IDなら https://www.tiktok.com/@ID)
+export function contactEl(contact) {
+  const isMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
+  if (isMail) { const s = document.createElement("span"); s.textContent = contact; return s; }
+  const id = contact.replace(/^@/, "");
+  const a = document.createElement("a"); a.href = "https://www.tiktok.com/@" + encodeURIComponent(id);
+  a.textContent = "TikTok @" + id + " を開く"; a.target = "_blank"; a.rel = "noopener noreferrer"; return a;
+}

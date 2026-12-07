@@ -35,8 +35,14 @@ button:disabled{opacity:.5;cursor:default}
 <body>
 <main>
 <h1>ななにールーレット</h1>
-<p class="lead">応募するとルーレット抽選に参加できます。</p>
 
+<section class="box" id="eventBox">
+<h2 id="evTitle">読み込み中…</h2>
+<div id="evDesc"></div>
+<div class="msg err" id="evErr"></div>
+</section>
+
+<div id="body" class="hide">
 <section class="box">
 <h2>無料で応募する条件</h2>
 <ol>
@@ -68,6 +74,11 @@ button:disabled{opacity:.5;cursor:default}
 <small>指定のDiscordサーバーに参加しているか確認します。参加していない場合は、先に<a href="https://discord.gg/ZwSvnS6H5d" target="_blank" rel="noopener">サーバーに参加</a>してください。</small>
 <button id="discordBtn">Discordで認証する</button>
 </div>
+<div id="doneArea" class="hide">
+<p style="margin:14px 0 4px;font-weight:700" id="doneText"></p>
+<small id="doneSub"></small>
+<button id="editBtn" class="sub" style="margin-top:12px">名前・連絡先を編集する</button>
+</div>
 <div id="formArea" class="hide">
 <label for="name">応募者名</label>
 <input id="name" maxlength="30" autocomplete="off">
@@ -76,15 +87,18 @@ button:disabled{opacity:.5;cursor:default}
 <input id="contact" maxlength="100" autocomplete="off" placeholder="メールアドレス または TikTokのID">
 <small>TikTokのIDは「@」より後ろの部分だけを入力してください。</small>
 <button id="submitBtn">この内容で応募する</button>
+<button id="cancelBtn" class="sub hide" style="margin-top:10px">キャンセル</button>
 </div>
 <div class="msg" id="msg"></div>
 </section>
+</div>
 </main>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { renderRich } from "/rich.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyBUjjNiLy0ucpkozK5LWJMqzJWB3WAB7gQ",
@@ -106,8 +120,36 @@ function errText(e){
   if (c==="auth/popup-closed-by-user") return "ログインがキャンセルされました。もう一度お試しください。";
   if (c==="auth/popup-blocked") return "ポップアップがブロックされました。ブラウザの設定で許可してください。";
   if (c==="auth/unauthorized-domain") return "このサイトのドメインがFirebaseの「承認済みドメイン」に登録されていません。Firebaseコンソール > Authentication > 設定 で追加してください。";
-  if (c==="permission-denied" || c==="firestore/permission-denied") return "保存が拒否されました。すでに応募済み、Discord未認証、またはFirestoreのルールが未更新の可能性があります。";
+  if (c==="permission-denied" || c==="firestore/permission-denied") return "保存が拒否されました。開催が終了している、Discord未認証、またはFirestoreのルールが未更新の可能性があります。";
   return "エラー: " + (c || (e && e.message) || "不明") ;
+}
+
+// ── どのイベントか(?link=…)。Discord認証から戻ったときは、直前のリンクを復元する ──
+const q = new URLSearchParams(location.search);
+const dres = q.get("discord"), dreason = q.get("reason");
+let link = q.get("link");
+try {
+  if (link) sessionStorage.setItem("eventLink", link);
+  else if (dres) link = sessionStorage.getItem("eventLink");
+} catch(e) {}
+if (dres || link) history.replaceState(null, "", location.pathname + (link ? "?link=" + encodeURIComponent(link) : ""));
+
+let ev = null, myEntry = null, editing = false;
+const entryRef = uid => doc(db, "entries", link + "__" + uid);
+const isOpen = () => ev && ev.status === "open";
+
+async function loadEvent(){
+  if (!link) { $("evTitle").textContent = "応募リンクが必要です"; $("evErr").textContent = "配布されている応募リンクからアクセスしてください。"; return; }
+  try {
+    const s = await getDoc(doc(db, "events", link));
+    if (!s.exists()) { $("evTitle").textContent = "イベントが見つかりません"; $("evErr").textContent = "リンクが間違っているか、イベントが削除されました。"; return; }
+    ev = s.data();
+    $("evTitle").textContent = ev.title || "";
+    renderRich(ev.description || "", $("evDesc"));
+    if (!isOpen()) { $("evErr").textContent = "このイベントの応募は終了しました。"; }
+    $("body").classList.remove("hide");
+    if (!isOpen()) { $("loginBox").classList.add("hide"); }
+  } catch(e){ $("evTitle").textContent = "読み込みに失敗しました"; $("evErr").textContent = errText(e); console.error(e); }
 }
 
 $("loginBtn").onclick = async () => {
@@ -117,10 +159,14 @@ $("loginBtn").onclick = async () => {
 };
 $("logoutBtn").onclick = () => signOut(auth);
 
-function showApplied(d){
+function showApplied(){
+  editing = false;
   $("formArea").classList.add("hide");
-  const t = d.type==="paid" ? "有料" : "無料";
-  say("応募済みです。名前:" + d.name + "(" + t + "応募)", "ok");
+  $("doneArea").classList.remove("hide");
+  const t = myEntry.type === "paid" ? "有料" : myEntry.type === "out" ? "除外" : "無料";
+  $("doneText").textContent = "応募済みです。名前:" + myEntry.name + "(" + t + "応募)";
+  $("doneSub").textContent = "連絡先:" + myEntry.contact;
+  $("editBtn").classList.toggle("hide", !isOpen());
 }
 
 const DMSG = {
@@ -130,19 +176,20 @@ const DMSG = {
   denied: ["Discordの認証がキャンセルされました。", "err"],
   expired: ["認証の有効期限が切れました。もう一度お試しください。", "err"],
 };
-const q = new URLSearchParams(location.search), dres = q.get("discord"), dreason = q.get("reason");
-if (dres) history.replaceState(null, "", location.pathname);
+
+await loadEvent();
 
 onAuthStateChanged(auth, async user => {
-  $("loginBox").classList.toggle("hide", !!user);
-  $("formBox").classList.toggle("hide", !user);
-  if (!user) return;
+  $("formBox").classList.toggle("hide", !user || !ev);
+  if (ev && isOpen()) $("loginBox").classList.toggle("hide", !!user);
+  if (!user || !ev) return;
   $("who").textContent = user.email || "";
-  $("formArea").classList.add("hide"); $("discordArea").classList.add("hide");
+  ["formArea","discordArea","doneArea"].forEach(i => $(i).classList.add("hide"));
   say("");
   try {
-    const s = await getDoc(doc(db, "entries", user.uid));
-    if (s.exists()) return showApplied(s.data());
+    const s = await getDoc(entryRef(user.uid));
+    if (s.exists()) { myEntry = s.data(); return showApplied(); }
+    if (!isOpen()) return say("このイベントの応募は終了しました。", "err");
     const v = await getDoc(doc(db, "discordVerified", user.uid));
     $(v.exists() ? "formArea" : "discordArea").classList.remove("hide");
     if (dres === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
@@ -165,6 +212,15 @@ $("discordBtn").onclick = async () => {
   } catch(e){ say(e.message, "err"); btn.disabled = false; }
 };
 
+// ── 編集 ──
+$("editBtn").onclick = () => {
+  editing = true;
+  $("doneArea").classList.add("hide"); $("formArea").classList.remove("hide");
+  $("name").value = myEntry.name; $("contact").value = myEntry.contact;
+  $("submitBtn").textContent = "変更を保存する"; $("cancelBtn").classList.remove("hide"); say("");
+};
+$("cancelBtn").onclick = () => { $("cancelBtn").classList.add("hide"); say(""); showApplied(); };
+
 $("submitBtn").onclick = async () => {
   const user = auth.currentUser;
   if (!user) return say("ログインが切れました。ログインし直してください。", "err");
@@ -178,14 +234,23 @@ $("submitBtn").onclick = async () => {
     if (!/^[A-Za-z0-9._]{2,24}$/.test(contact)) return say("連絡先は、メールアドレスか、TikTokのID(@より後ろ、英数字と . _ のみ)を入力してください。", "err");
   }
   const btn = $("submitBtn"); btn.disabled = true; say("送信中…");
-  const data = { uid: user.uid, name, contact, type: "free", eventId: "main", createdAt: serverTimestamp() };
   try {
-    const ref = doc(db, "entries", user.uid);
-    if ((await getDoc(ref)).exists()) { showApplied((await getDoc(ref)).data()); return; }
-    await setDoc(ref, data);
-    showApplied(data);
-    say("応募を受け付けました!有料応募を希望する場合や、無料条件のスクショはTikTokのDMへ。", "ok");
-  } catch(e){ say(errText(e), "err"); console.error(e); btn.disabled = false; }
+    const ref = entryRef(user.uid);
+    if (editing) {
+      await updateDoc(ref, { name, contact });
+      myEntry = { ...myEntry, name, contact };
+      $("cancelBtn").classList.add("hide"); btn.textContent = "この内容で応募する";
+      showApplied(); say("変更を保存しました。", "ok");
+    } else {
+      const ex = await getDoc(ref);
+      if (ex.exists()) { myEntry = ex.data(); showApplied(); return; }
+      const data = { uid: user.uid, name, contact, type: "free", eventId: link, createdAt: serverTimestamp() };
+      await setDoc(ref, data);
+      myEntry = data; showApplied();
+      say("応募を受け付けました!有料応募を希望する場合や、無料条件のスクショはTikTokのDMへ。", "ok");
+    }
+  } catch(e){ say(errText(e), "err"); console.error(e); }
+  btn.disabled = false;
 };
 </script>
 </body>
