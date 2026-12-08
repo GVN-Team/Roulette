@@ -61,6 +61,12 @@ label.r{display:inline-flex;align-items:center;gap:4px;margin-right:12px}
 <div id="evInfo" class="hide">
 <div class="linkbox" id="evLink"></div>
 <div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="editEvBtn">編集</button><button class="sub" id="toggleEvBtn"></button></div>
+<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+<div class="sub-t" style="margin-bottom:6px">無料の参加人数</div>
+<div class="row"><select id="limMode"><option value="unlimited">無制限</option><option value="limit">制限</option></select>
+<input type="text" id="limNum" class="hide" inputmode="numeric" enterkeyhint="done" placeholder="人数を入力してEnter" style="width:190px"></div>
+<div class="sub-t" id="limInfo" style="margin-top:4px"></div>
+</div>
 </div>
 <div class="msg" id="evMsg"></div>
 
@@ -194,7 +200,44 @@ async function showEvent(){
   $("evLink").textContent = evUrl(ev.id);
   $("toggleEvBtn").textContent = ev.status === "open" ? "応募を終了する" : "応募を再開する";
   $("winner").textContent = ""; $("winnerLink").replaceChildren();
+  $("limMode").value = ev.freeLimit > 0 ? "limit" : "unlimited";
+  $("limNum").classList.toggle("hide", !(ev.freeLimit > 0));
+  $("limNum").value = ev.freeLimit > 0 ? ev.freeLimit : "";
+  updateLimInfo();
   await loadEntries();
+}
+
+// ── 無料の参加人数(定員) ──
+function updateLimInfo(){
+  const ev = events.find(e => e.id === cur); if (!ev) return;
+  $("limInfo").textContent = "現在の無料応募:" + (ev.freeCount || 0) + "人" + (ev.freeLimit > 0 ? " / 定員 " + ev.freeLimit + "人" : "(定員なし)");
+}
+async function saveLimit(){
+  const ev = events.find(e => e.id === cur); if (!ev) return;
+  let v = 0;
+  if ($("limMode").value === "limit") {
+    const t = $("limNum").value.trim().replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+    const n = Number(t);
+    if (!t || !Number.isInteger(n) || n < 1) return say("evMsg", "人数は1以上の整数で入力してください。", "err");
+    v = n;
+  }
+  try { await updateDoc(doc(db, "events", cur), { freeLimit: v }); ev.freeLimit = v; updateLimInfo(); say("evMsg", "保存しました", "ok"); }
+  catch(e){ say("evMsg", errText(e), "err"); console.error(e); }
+}
+$("limMode").onchange = () => {
+  const lim = $("limMode").value === "limit";
+  $("limNum").classList.toggle("hide", !lim);
+  if (lim) $("limNum").focus(); else saveLimit();
+};
+$("limNum").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); saveLimit(); } };
+// 無料枠の数(有料に変えた人・削除した人は数えない)を、実際の応募者に合わせておく
+async function syncFreeCount(){
+  const ev = events.find(e => e.id === cur); if (!ev) return;
+  const n = entries.filter(e => e.type !== "paid").length;
+  if ((ev.freeCount || 0) !== n) {
+    try { await updateDoc(doc(db, "events", cur), { freeCount: n }); ev.freeCount = n; } catch(e){ console.error(e); }
+  }
+  updateLimInfo();
 }
 $("evSel").onchange = async () => { cur = $("evSel").value; await showEvent(); };
 $("copyBtn").onclick = async () => {
@@ -254,7 +297,7 @@ async function loadEntries(){
   try {
     const s = await getDocs(query(collection(db, "entries"), where("eventId", "==", cur)));
     entries = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (a.createdAt?.seconds||0) - (b.createdAt?.seconds||0));
-    renderList(); drawWheel(); await loadHist();
+    renderList(); drawWheel(); await syncFreeCount(); await loadHist();
   } catch(e){ $("listErr").textContent = errText(e); console.error(e); }
 }
 async function loadHist(){
@@ -270,13 +313,13 @@ function renderList(){
     const sel = el("select", {}, el("option",{value:"free",textContent:"無料"}), el("option",{value:"paid",textContent:"有料"}), el("option",{value:"out",textContent:"除外"}));
     sel.value = en.type;
     sel.onchange = async () => {
-      try { await updateDoc(doc(db,"entries",en.id), { type: sel.value }); en.type = sel.value; drawWheel(); }
+      try { await updateDoc(doc(db,"entries",en.id), { type: sel.value }); en.type = sel.value; drawWheel(); syncFreeCount(); }
       catch(e){ $("listErr").textContent = errText(e); sel.value = en.type; }
     };
     const del = el("button", {className:"sub", textContent:"削除"});
     del.onclick = async () => {
       if (!confirm(en.name + " さんの応募を削除しますか?")) return;
-      try { await deleteDoc(doc(db,"entries",en.id)); entries = entries.filter(x => x.id !== en.id); renderList(); drawWheel(); }
+      try { await deleteDoc(doc(db,"entries",en.id)); entries = entries.filter(x => x.id !== en.id); renderList(); drawWheel(); syncFreeCount(); }
       catch(e){ $("listErr").textContent = errText(e); }
     };
     box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactEl(en.contact))));
