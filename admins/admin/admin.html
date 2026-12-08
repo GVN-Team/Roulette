@@ -129,7 +129,7 @@ const app = initializeApp({
   storageBucket: "roulette-gvn.firebasestorage.app",
   messagingSenderId: "231334888261",
   appId: "1:231334888261:web:15936b9432c87f4dee742c"
-});
+}, "admin"); // 応募ページとは別名のアプリにして、ログイン状態を完全に分ける
 const auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props||{}); kids.forEach(k => e.append(k)); return e; };
