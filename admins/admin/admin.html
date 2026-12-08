@@ -118,7 +118,7 @@ label.r{display:inline-flex;align-items:center;gap:4px;margin-right:12px}
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getAuth, setPersistence, browserSessionPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich, contactEl } from "/rich.js";
 
@@ -166,6 +166,9 @@ async function login(){
 $("loginBtn").onclick = login;
 $("pw").onkeydown = e => { if (e.key === "Enter") login(); };
 $("logoutBtn").onclick = () => signOut(auth);
+
+// 管理者のログインは、このタブを閉じたら消える(応募ページと共有しない)
+await setPersistence(auth, browserSessionPersistence);
 
 onAuthStateChanged(auth, async user => {
   $("loginBox").classList.toggle("hide", !!user);
