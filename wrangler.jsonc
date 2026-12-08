@@ -1,6 +1,8 @@
 {
   // ★ name は、CloudflareのWorkerプロジェクト名と同じにする(違うとビルドが失敗する)
-  "name": "roulette-gvn-api",
+  "name": "roulette-api",
   "main": "worker.js",
-  "compatibility_date": "2026-12-01"
+  "compatibility_date": "2026-12-01",
+  // ダッシュボードで追加した「変数」を、デプロイのたびに消さないための設定
+  "keep_vars": true
 }
