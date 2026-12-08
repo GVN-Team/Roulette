@@ -103,7 +103,7 @@ button:disabled{opacity:.5;cursor:default}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich } from "/rich.js";
 
 const app = initializeApp({
@@ -117,7 +117,8 @@ const app = initializeApp({
 // WorkerのURL。Renderの環境変数 API_URL から、ビルド時に config.js として作られる
 const API_URL = (window.API_URL || "").replace(/\/+$/, "");
 const auth = getAuth(app);
-const db = getFirestore(app);
+// 通信環境によってFirestoreの送信が固まることがあるため、確実に動くlong polling方式を使う
+const db = initializeFirestore(app, { experimentalForceLongPolling: true });
 const $ = id => document.getElementById(id);
 
 function say(text, kind){ const m=$("msg"); m.textContent=text; m.className="msg "+(kind||""); }
@@ -153,13 +154,87 @@ function showQuota(){
   q.className = "msg " + (left > 0 ? "ok" : "err");
 }
 
+// ── Firestore REST(SDKが遅い・固まるときの、代わりの通信方式) ──
+const FS_BASE = "https://firestore.googleapis.com/v1/projects/roulette-gvn/databases/(default)/documents";
+const FS_NAME = "projects/roulette-gvn/databases/(default)/documents";
+const timeoutErr = () => Object.assign(new Error("timeout"), { code: "timeout" });
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(timeoutErr()), ms))]);
+const slow = e => e && (e.code === "timeout" || e.code === "unavailable");
+function fromFields(f){
+  const o = {};
+  for (const [k, v] of Object.entries(f || {}))
+    o[k] = "stringValue" in v ? v.stringValue : "integerValue" in v ? Number(v.integerValue) : "doubleValue" in v ? v.doubleValue
+         : "timestampValue" in v ? { seconds: Math.floor(Date.parse(v.timestampValue) / 1000) } : "booleanValue" in v ? v.booleanValue : null;
+  return o;
+}
+const toFields = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { stringValue: String(v) }]));
+async function restFetch(method, path, token, body){
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    return await fetch(FS_BASE + path, { method, signal: ctl.signal, body: body ? JSON.stringify(body) : undefined,
+      headers: { ...(token ? { Authorization: "Bearer " + token } : {}), "Content-Type": "application/json" } });
+  } catch(e){ throw e.name === "AbortError" ? timeoutErr() : Object.assign(new Error("通信に失敗しました"), { code: "network" }); }
+  finally { clearTimeout(t); }
+}
+async function restErr(r){
+  const j = await r.json().catch(() => ({})), st = (j.error && j.error.status) || String(r.status);
+  return Object.assign(new Error((j.error && j.error.message) || "REST error"), { code: st === "PERMISSION_DENIED" ? "permission-denied" : st });
+}
+// SDKで読む(7秒で終わらなければRESTで読む)
+async function smartGet(col, id, token){
+  try { const s = await withTimeout(getDoc(doc(db, col, id)), 7000); return { exists: s.exists(), data: s.data() }; }
+  catch(e){ if (!slow(e)) throw e; }
+  console.warn("SDKが遅いのでRESTで読みます:", col, id);
+  const r = await restFetch("GET", "/" + col + "/" + encodeURIComponent(id), token);
+  if (r.status === 404) return { exists: false };
+  if (!r.ok) throw await restErr(r);
+  return { exists: true, data: fromFields((await r.json()).fields) };
+}
+async function restList(){
+  const r = await restFetch("POST", ":runQuery", null, { structuredQuery: { from: [{ collectionId: "events" }], where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "open" } } } } });
+  if (!r.ok) throw await restErr(r);
+  return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split("/").pop(), ...fromFields(x.document.fields) }));
+}
+async function restCreate(user, name, contact){
+  const token = await user.getIdToken(), id = link + "__" + user.uid;
+  let r = await restFetch("GET", "/entries/" + encodeURIComponent(id), token);
+  if (r.ok) return { state: "exists", data: fromFields((await r.json()).fields) };
+  if (r.status !== 404) throw await restErr(r);
+  r = await restFetch("GET", "/events/" + encodeURIComponent(link), token);
+  if (!r.ok) throw await restErr(r);
+  ev = fromFields((await r.json()).fields); showQuota();
+  if (isFull()) return { state: "full" };
+  const data = { uid: user.uid, name, contact, type: "free", eventId: link };
+  r = await restFetch("POST", ":commit", token, { writes: [
+    { update: { name: FS_NAME + "/entries/" + id, fields: toFields(data) }, currentDocument: { exists: false }, updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
+    { update: { name: FS_NAME + "/events/" + link }, updateMask: { fieldPaths: [] }, currentDocument: { exists: true }, updateTransforms: [{ fieldPath: "freeCount", increment: { integerValue: "1" } }] },
+  ] });
+  if (!r.ok) {
+    const e = await restErr(r);
+    // すでにSDK側の送信が通っていた場合は、成功として扱う
+    const chk = await restFetch("GET", "/entries/" + encodeURIComponent(id), token).catch(() => null);
+    if (chk && chk.ok) return { state: "exists", data: fromFields((await chk.json()).fields) };
+    throw e;
+  }
+  return { state: "created", data };
+}
+async function restEdit(user, name, contact){
+  const token = await user.getIdToken(), id = link + "__" + user.uid;
+  const r = await restFetch("PATCH", "/entries/" + encodeURIComponent(id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&currentDocument.exists=true", token, { fields: toFields({ name, contact }) });
+  if (!r.ok) throw await restErr(r);
+}
+
 const plain = t => String(t || "").split(/\r?\n/).map(l => l.trim()).find(l => l) ?.replace(/^#+\s*/, "").replace(/\{([^{}]+?),\s*link=[^{}]+\}/g, "$1").replace(/\{\{|\}\}|\*\*/g, "").slice(0, 60) || "";
 
 async function loadList(){
   $("evTitle").textContent = "開催中のイベント";
   try {
-    const s = await getDocs(query(collection(db, "events"), where("status", "==", "open")));
-    const rows = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
+    let rows;
+    try {
+      const s = await withTimeout(getDocs(query(collection(db, "events"), where("status", "==", "open"))), 7000);
+      rows = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch(e){ if (!slow(e)) throw e; console.warn("SDKが遅いのでRESTで読みます: events"); rows = await restList(); }
+    rows.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
     const box = $("evDesc"); box.replaceChildren();
     if (!rows.length) { $("evErr").textContent = "現在開催中のイベントはありません。"; return; }
     rows.forEach(r => {
@@ -176,9 +251,9 @@ async function loadEvent(){
   if (!link) return loadList();
   $("backLink").classList.remove("hide");
   try {
-    const s = await getDoc(doc(db, "events", link));
-    if (!s.exists()) { $("evTitle").textContent = "イベントが見つかりません"; $("evErr").textContent = "リンクが間違っているか、イベントが削除されました。"; return; }
-    ev = s.data();
+    const s = await smartGet("events", link);
+    if (!s.exists) { $("evTitle").textContent = "イベントが見つかりません"; $("evErr").textContent = "リンクが間違っているか、イベントが削除されました。"; return; }
+    ev = s.data;
     $("evTitle").textContent = ev.title || "";
     renderRich(ev.description || "", $("evDesc"));
     showQuota();
@@ -219,19 +294,25 @@ onAuthStateChanged(auth, async user => {
   $("formBox").classList.toggle("hide", !user || !ev);
   if (ev && isOpen()) $("loginBox").classList.toggle("hide", !!user);
   if (!user || !ev) return;
-  $("who").textContent = user.email || "";
+  // 同じブラウザで管理画面にログインしていた場合は、応募者として扱わずログアウトする
+  try { if ((await user.getIdTokenResult()).claims.admin) { await signOut(auth); return; } } catch(e) {}
+  $("who").textContent = user.email || "ログイン中";
   ["formArea","discordArea","doneArea"].forEach(i => $(i).classList.add("hide"));
-  say("");
+  say("読み込み中…");
+  const timer = setTimeout(() => say("読み込みに時間がかかっています。通信状態を確認して、ページを再読み込みしてください。", "err"), 30000);
   try {
-    const s = await getDoc(entryRef(user.uid));
-    if (s.exists()) { myEntry = s.data(); return showApplied(); }
+    const token = await user.getIdToken();
+    const s = await smartGet("entries", link + "__" + user.uid, token);
+    if (s.exists) { say(""); myEntry = s.data; return showApplied(); }
     if (!isOpen()) return say("このイベントの応募は終了しました。", "err");
     if (isFull()) return say("無料枠は満員です。有料応募を希望する場合は、TikTokのDMへ。", "err");
-    const v = await getDoc(doc(db, "discordVerified", user.uid));
-    $(v.exists() ? "formArea" : "discordArea").classList.remove("hide");
+    const v = await smartGet("discordVerified", user.uid, token);
+    $(v.exists ? "formArea" : "discordArea").classList.remove("hide");
+    say("");
     if (dres === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
     else if (dres && DMSG[dres]) say(DMSG[dres][0], DMSG[dres][1]);
   } catch(e){ say(errText(e), "err"); console.error(e); }
+  finally { clearTimeout(timer); }
 });
 
 $("discordBtn").onclick = async () => {
@@ -270,29 +351,43 @@ $("submitBtn").onclick = async () => {
     contact = contact.replace(/^@/, "");
     if (!/^[A-Za-z0-9._]{2,24}$/.test(contact)) return say("連絡先は、メールアドレスか、TikTokのID(@より後ろ、英数字と . _ のみ)を入力してください。", "err");
   }
-  const btn = $("submitBtn"); btn.disabled = true; say("送信中…");
-  try {
+  const btn = $("submitBtn"); btn.disabled = true;
+  let step = "";
+  const run = (name, p) => { step = name; say("送信中…(" + name + ")"); return withTimeout(p, 8000); };
+  const sdkCreate = async () => {
     const ref = entryRef(user.uid);
+    const ex = await run("応募状況の確認", getDoc(ref));
+    if (ex.exists()) return { state: "exists", data: ex.data() };
+    const evRef = doc(db, "events", link);
+    ev = (await run("無料枠の確認", getDoc(evRef))).data(); showQuota();
+    if (isFull()) return { state: "full" };
+    const data = { uid: user.uid, name, contact, type: "free", eventId: link, createdAt: serverTimestamp() };
+    const batch = writeBatch(db);
+    batch.set(ref, data);
+    batch.update(evRef, { freeCount: increment(1) });
+    await run("保存", batch.commit());
+    return { state: "created", data: { ...data, createdAt: null } };
+  };
+  try {
     if (editing) {
-      await updateDoc(ref, { name, contact });
+      try { await run("変更を保存", updateDoc(entryRef(user.uid), { name, contact })); }
+      catch(e){ if (!slow(e)) throw e; step = "変更を保存(別方式)"; say("通信が遅いため、別の方式で送信しています…"); await restEdit(user, name, contact); }
       myEntry = { ...myEntry, name, contact };
       $("cancelBtn").classList.add("hide"); btn.textContent = "この内容で応募する";
       showApplied(); say("変更を保存しました。", "ok");
     } else {
-      const ex = await getDoc(ref);
-      if (ex.exists()) { myEntry = ex.data(); showApplied(); return; }
-      const evRef = doc(db, "events", link);
-      ev = (await getDoc(evRef)).data(); showQuota();
-      if (isFull()) { say("無料枠は満員になりました。有料応募を希望する場合は、TikTokのDMへ。", "err"); btn.disabled = false; return; }
-      const data = { uid: user.uid, name, contact, type: "free", eventId: link, createdAt: serverTimestamp() };
-      const batch = writeBatch(db);
-      batch.set(ref, data);
-      batch.update(evRef, { freeCount: increment(1) });
-      await batch.commit();
-      myEntry = data; showApplied();
-      say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok");
+      let res;
+      try { res = await sdkCreate(); }
+      catch(e){ if (!slow(e)) throw e; step = "応募(別方式)"; say("通信が遅いため、別の方式で送信しています…"); res = await restCreate(user, name, contact); }
+      if (res.state === "full") say("無料枠は満員になりました。有料応募を希望する場合は、TikTokのDMへ。", "err");
+      else if (res.state === "exists") { myEntry = res.data; showApplied(); }
+      else { myEntry = res.data; showApplied(); say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok"); }
     }
-  } catch(e){ say(errText(e), "err"); console.error(e); }
+  } catch(e){
+    if (e.code === "timeout") say("サーバーから応答がありません(「" + step + "」の途中)。通信状態を確認して、ページを再読み込みしてからもう一度お試しください。", "err");
+    else say(errText(e) + "(" + step + ")", "err");
+    console.error(step, e);
+  }
   btn.disabled = false;
 };
 </script>
