@@ -45,6 +45,7 @@ button:disabled{opacity:.5;cursor:default}
 <a id="backLink" href="/" class="hide" style="display:inline-block;margin-bottom:8px;font-size:14px">← イベント一覧へ</a>
 <h2 id="evTitle">読み込み中…</h2>
 <div id="evDesc"></div>
+<div id="quota" class="msg ok hide"></div>
 <div class="msg err" id="evErr"></div>
 </section>
 
@@ -102,7 +103,7 @@ button:disabled{opacity:.5;cursor:default}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich } from "/rich.js";
 
 const app = initializeApp({
@@ -125,7 +126,7 @@ function errText(e){
   if (c==="auth/popup-closed-by-user") return "ログインがキャンセルされました。もう一度お試しください。";
   if (c==="auth/popup-blocked") return "ポップアップがブロックされました。ブラウザの設定で許可してください。";
   if (c==="auth/unauthorized-domain") return "このサイトのドメインがFirebaseの「承認済みドメイン」に登録されていません。Firebaseコンソール > Authentication > 設定 で追加してください。";
-  if (c==="permission-denied" || c==="firestore/permission-denied") return "操作が拒否されました(permission-denied)。開催が終了している、Discord未認証、またはFirestoreのルールが最新でない可能性があります。";
+  if (c==="permission-denied" || c==="firestore/permission-denied") return "操作が拒否されました(permission-denied)。開催が終了している、Discord未認証、無料枠が満員、またはFirestoreのルールが最新でない可能性があります。";
   return "エラー: " + (c || (e && e.message) || "不明") ;
 }
 
@@ -142,6 +143,15 @@ if (dres || link) history.replaceState(null, "", location.pathname + (link ? "?l
 let ev = null, myEntry = null, editing = false;
 const entryRef = uid => doc(db, "entries", link + "__" + uid);
 const isOpen = () => ev && ev.status === "open";
+const isFull = () => ev && ev.freeLimit > 0 && (ev.freeCount || 0) >= ev.freeLimit;
+function showQuota(){
+  const q = $("quota");
+  if (!ev || !(ev.freeLimit > 0) || !isOpen()) return q.classList.add("hide");
+  q.classList.remove("hide");
+  const left = Math.max(0, ev.freeLimit - (ev.freeCount || 0));
+  q.textContent = left > 0 ? "無料枠:残り " + left + " 人(定員 " + ev.freeLimit + " 人)" : "無料枠は満員になりました。";
+  q.className = "msg " + (left > 0 ? "ok" : "err");
+}
 
 const plain = t => String(t || "").split(/\r?\n/).map(l => l.trim()).find(l => l) ?.replace(/^#+\s*/, "").replace(/\{([^{}]+?),\s*link=[^{}]+\}/g, "$1").replace(/\{\{|\}\}|\*\*/g, "").slice(0, 60) || "";
 
@@ -171,6 +181,7 @@ async function loadEvent(){
     ev = s.data();
     $("evTitle").textContent = ev.title || "";
     renderRich(ev.description || "", $("evDesc"));
+    showQuota();
     if (!isOpen()) { $("evErr").textContent = "このイベントの応募は終了しました。"; }
     $("body").classList.remove("hide");
     if (!isOpen()) { $("loginBox").classList.add("hide"); }
@@ -215,6 +226,7 @@ onAuthStateChanged(auth, async user => {
     const s = await getDoc(entryRef(user.uid));
     if (s.exists()) { myEntry = s.data(); return showApplied(); }
     if (!isOpen()) return say("このイベントの応募は終了しました。", "err");
+    if (isFull()) return say("無料枠は満員です。有料応募を希望する場合は、TikTokのDMへ。", "err");
     const v = await getDoc(doc(db, "discordVerified", user.uid));
     $(v.exists() ? "formArea" : "discordArea").classList.remove("hide");
     if (dres === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
@@ -269,8 +281,14 @@ $("submitBtn").onclick = async () => {
     } else {
       const ex = await getDoc(ref);
       if (ex.exists()) { myEntry = ex.data(); showApplied(); return; }
+      const evRef = doc(db, "events", link);
+      ev = (await getDoc(evRef)).data(); showQuota();
+      if (isFull()) { say("無料枠は満員になりました。有料応募を希望する場合は、TikTokのDMへ。", "err"); btn.disabled = false; return; }
       const data = { uid: user.uid, name, contact, type: "free", eventId: link, createdAt: serverTimestamp() };
-      await setDoc(ref, data);
+      const batch = writeBatch(db);
+      batch.set(ref, data);
+      batch.update(evRef, { freeCount: increment(1) });
+      await batch.commit();
       myEntry = data; showApplied();
       say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok");
     }
