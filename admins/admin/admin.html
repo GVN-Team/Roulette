@@ -4,7 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>管理画面 | ななにールーレット</title>
+<title>管理画面 | Rouletter - ルーレッター</title>
+<meta name="theme-color" content="#14121f">
+<meta name="application-name" content="Rouletter">
+<meta name="apple-mobile-web-app-title" content="Rouletter">
+<meta property="og:site_name" content="Rouletter - ルーレッター">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="modulepreload" href="/layout.js">
 <script src="/config.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
 <style>
@@ -12,7 +21,11 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font-family:"Zen Maru Gothic",system-ui,sans-serif;line-height:1.6}
 main{max-width:640px;margin:0 auto;padding:20px 14px 64px}
-h1{font-size:22px;font-weight:900;color:var(--gold);margin:6px 0 14px}
+h1{font-size:22px;font-weight:900;color:var(--text);margin:0}
+.brand{display:flex;align-items:center;gap:12px;margin:8px 0 14px}
+.brand img{width:42px;height:42px;flex:none}
+.brand h1{line-height:1.1}
+.brand .kana{font-size:12px;color:var(--sub);letter-spacing:.12em}
 h2{font-size:17px;margin:0 0 10px}
 a{color:var(--mint)}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
@@ -37,90 +50,31 @@ canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 .pin{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;border-top:22px solid var(--text);z-index:2}
 .winner{text-align:center;font-size:24px;font-weight:900;color:var(--gold);min-height:36px;margin-top:10px;word-break:break-all}
 .sub-t{color:var(--sub);font-size:13px}
+.boot{padding:56px 16px;text-align:center;color:var(--sub);font-weight:700;min-height:40vh}
 .prev{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;margin-top:6px;min-height:36px}
 .linkbox{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;word-break:break-all;font-size:14px;margin:8px 0}
 label.r{display:inline-flex;align-items:center;gap:4px;margin-right:12px}
 </style>
 </head>
 <body>
-<main>
-<h1>管理画面</h1>
-
-<section class="box" id="loginBox">
-<p style="margin:0 0 10px">管理者パスワードを入力してください。</p>
-<div class="row"><input type="password" id="pw" autocomplete="current-password" style="flex:1;min-width:0"><button id="loginBtn">ログイン</button></div>
-<div class="msg err" id="loginErr"></div>
-</section>
-
-<div id="adminArea" class="hide">
-<div class="row sp" style="margin-bottom:10px"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
-
-<section class="box">
-<h2>イベント</h2>
-<div class="row"><select id="evSel" style="flex:1;min-width:0"></select><button class="sub" id="newEvBtn">+ 新しいイベント</button></div>
-<div id="evInfo" class="hide">
-<div class="linkbox" id="evLink"></div>
-<div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="editEvBtn">編集</button><button class="sub" id="toggleEvBtn"></button></div>
-<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-<div class="sub-t" style="margin-bottom:6px">無料の参加人数</div>
-<div class="row"><select id="limMode"><option value="unlimited">無制限</option><option value="limit">制限</option></select>
-<input type="text" id="limNum" class="hide" inputmode="numeric" enterkeyhint="done" placeholder="人数を入力してEnter" style="width:190px"></div>
-<div class="sub-t" id="limInfo" style="margin-top:4px"></div>
-</div>
-</div>
-<div class="msg" id="evMsg"></div>
-
-<div id="evForm" class="hide" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
-<label class="sub-t" for="evTitle">タイトル</label>
-<input type="text" id="evTitle" maxlength="60">
-<label class="sub-t" for="evDesc" style="display:block;margin-top:10px">説明文</label>
-<textarea id="evDesc" placeholder="# 見出し&#10;**太字** や {{太字}}&#10;{表示する文字,link=https://example.com}"></textarea>
-<div class="sub-t">書き方:行頭の # / ## / ### で大きい見出し、**文字** か {{文字}} で太字、{表示する文字,link=URL} でリンク</div>
-<div class="prev" id="evPrev"></div>
-<div id="slugBox" style="margin-top:10px">
-<span class="sub-t">リンクの種類:</span>
-<label class="r"><input type="radio" name="lt" value="random" checked>ランダム</label>
-<label class="r"><input type="radio" name="lt" value="custom">指定</label>
-<input type="text" id="evSlug" class="hide" maxlength="40" placeholder="英数字 - _ のみ(例: summer2026)" style="margin-top:6px">
-</div>
-<div class="row" style="margin-top:12px"><button id="saveEvBtn">作成する</button><button class="sub" id="cancelEvBtn">キャンセル</button></div>
-</div>
-</section>
-
-<div id="evArea" class="hide">
-<section class="box">
-<h2>ルーレット抽選</h2>
-<div class="row" style="margin-bottom:10px">
-<label>無料の口数 <input type="number" id="wFree" value="1" min="0" step="1"></label>
-<label>有料の口数 <input type="number" id="wPaid" value="1" min="0" step="1"></label>
-</div>
-<div class="stage"><div class="pin"></div><canvas id="wheel" width="680" height="680"></canvas></div>
-<div class="winner" id="winner"></div>
-<div style="text-align:center" id="winnerLink"></div>
-<div class="row" style="justify-content:center;margin-top:10px"><button id="spinBtn">ルーレットを回す</button></div>
-<div class="msg" id="spinMsg"></div>
-<div class="sub-t" style="margin-top:6px">当選者を除いて回したいときは、応募者一覧でその人の区分を「除外」にしてください。</div>
-</section>
-
-<section class="box">
-<h2>応募者(<span id="count">0</span>人)</h2>
-<div id="list"></div>
-<div class="msg err" id="listErr"></div>
-</section>
-
-<section class="box">
-<h2>当選履歴</h2>
-<div id="hist"></div>
-</section>
-</div>
-</div>
+<main id="app">
+<div id="boot" class="boot" role="status" aria-live="polite"><span id="bootText">読み込み中</span></div>
 </main>
+<noscript><p style="padding:24px;color:#f3efff">このページはJavaScriptを使います。JavaScriptを有効にしてください。</p></noscript>
+<script>
+// 画面が組み上がるまでの「読み込み中」アニメーション(最初に動く小さなスクリプト)
+(function(){var f=["読み込み中","読み込み中.","読み込み中..","読み込み中…"],i=0,t=document.getElementById("bootText");
+var h=setInterval(function(){if(!t.isConnected)return clearInterval(h);i=(i+1)%4;t.textContent=f[i];},350);})();
+</script>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, setPersistence, browserSessionPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich, contactEl } from "/rich.js";
+import { buildAdmin, showLoading } from "/layout.js";
+
+buildAdmin();   // レイアウトをJavaScriptで組み立てる
 
 const app = initializeApp({
   apiKey: "AIzaSyBUjjNiLy0ucpkozK5LWJMqzJWB3WAB7gQ",
@@ -183,6 +137,7 @@ const evUrl = id => location.origin + "/?link=" + encodeURIComponent(id);
 const randomSlug = () => { const a = "abcdefghijkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint8Array(10)); return Array.from(r, x => a[x % a.length]).join(""); };
 
 async function loadEvents(keep){
+  showLoading($("evMsg"));
   try {
     const s = await getDocs(collection(db, "events"));
     events = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
@@ -297,11 +252,12 @@ $("saveEvBtn").onclick = async () => {
 // ── 応募者・履歴(選択中のイベントのみ) ──
 async function loadEntries(){
   $("listErr").textContent = "";
+  showLoading($("list")); showLoading($("hist"));
   try {
     const s = await getDocs(query(collection(db, "entries"), where("eventId", "==", cur)));
     entries = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (a.createdAt?.seconds||0) - (b.createdAt?.seconds||0));
     renderList(); drawWheel(); await syncFreeCount(); await loadHist();
-  } catch(e){ $("listErr").textContent = errText(e); console.error(e); }
+  } catch(e){ $("listErr").textContent = errText(e); $("list").replaceChildren(); $("hist").replaceChildren(); console.error(e); }
 }
 async function loadHist(){
   const h = await getDocs(query(collection(db, "winners"), where("eventId", "==", cur)));
