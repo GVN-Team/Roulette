@@ -3,7 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ななにールーレット 応募ページ</title>
+<title>Rouletter - ルーレッター</title>
+<meta name="theme-color" content="#14121f">
+<meta name="application-name" content="Rouletter">
+<meta name="apple-mobile-web-app-title" content="Rouletter">
+<meta property="og:site_name" content="Rouletter - ルーレッター">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com">
+<link rel="modulepreload" href="/layout.js">
+<link rel="modulepreload" href="/ui.js">
+<link rel="modulepreload" href="/rich.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js">
 <script src="/config.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
 <style>
@@ -14,6 +30,11 @@ main{max-width:560px;margin:0 auto;padding:24px 16px 64px}
 h1{font-size:28px;font-weight:900;margin:8px 0 4px;color:var(--gold)}
 h2{font-size:18px;margin:0 0 10px}
 .lead{color:var(--sub);margin:0 0 20px}
+.boot{padding:56px 16px;text-align:center;color:var(--sub);font-weight:700;min-height:40vh}
+.brand{display:flex;align-items:center;gap:12px;margin:8px 0 14px}
+.brand img{width:42px;height:42px;flex:none}
+.brand h1{margin:0;line-height:1.1;color:var(--text);letter-spacing:.01em}
+.brand .kana{font-size:12px;color:var(--sub);letter-spacing:.12em}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
 ol,ul{margin:0;padding-left:22px}
 li{margin:4px 0}
@@ -38,73 +59,29 @@ button:disabled{opacity:.5;cursor:default}
 </style>
 </head>
 <body>
-<main>
-<h1>ななにールーレット</h1>
-
-<section class="box" id="eventBox">
-<a id="backLink" href="/" class="hide" style="display:inline-block;margin-bottom:8px;font-size:14px">← イベント一覧へ</a>
-<h2 id="evTitle">読み込み中…</h2>
-<div id="evDesc"></div>
-<div id="quota" class="msg ok hide"></div>
-<div class="msg err" id="evErr"></div>
-</section>
-
-<div id="body" class="hide">
-<section class="box">
-<h2>無料で応募する条件</h2>
-<ol>
-<li><a href="https://www.tiktok.com/@gvn.nanani?_r=1&_t=ZS-9C0K48dOM8T" target="_blank" rel="noopener">TikTok</a>をフォローする</li>
-<li>投稿されている全ての動画にいいねする</li>
-<li>投稿されている全ての動画を保存する</li>
-<li><a href="https://discord.gg/ZwSvnS6H5d" target="_blank" rel="noopener">Discordサーバー</a>に参加する</li>
-<li><a href="https://gvn-org-chat.onrender.com" target="_blank" rel="noopener">Chatter</a>に登録する(ゲストアカウントは不可。通常のアカウントを作ってください)</li>
-</ol>
-</section>
-
-<section class="box">
-<h2>有料で応募する</h2>
-<p style="margin:0">1回 <span class="price">50円</span>。無料の条件は不要です。支払い方法は<a href="https://www.tiktok.com/@gvn.nanani?_r=1&_t=ZS-9C0K48dOM8T" target="_blank" rel="noopener">TikTokのDM</a>で案内します。</p>
-</section>
-
-<section class="box" id="loginBox">
-<h2>応募する</h2>
-<p style="margin:0 0 4px">Googleアカウントでログインしてください。</p>
-<button id="loginBtn">Googleでログイン</button>
-<div class="msg err" id="loginErr"></div>
-</section>
-
-<section class="box hide" id="formBox">
-<div class="row"><span id="who" style="color:var(--sub);font-size:14px"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
-<div id="discordArea" class="hide">
-<p style="margin:14px 0 4px;font-weight:700">先にDiscordで認証してください</p>
-<small>指定のDiscordサーバーに参加しているか確認します。参加していない場合は、先に<a href="https://discord.gg/ZwSvnS6H5d" target="_blank" rel="noopener">サーバーに参加</a>してください。</small>
-<button id="discordBtn">Discordで認証する</button>
-</div>
-<div id="doneArea" class="hide">
-<p style="margin:14px 0 4px;font-weight:700" id="doneText"></p>
-<small id="doneSub"></small>
-<button id="editBtn" class="sub" style="margin-top:12px">名前・連絡先を編集する</button>
-</div>
-<div id="formArea" class="hide">
-<label for="name">応募者名</label>
-<input id="name" maxlength="30" autocomplete="off">
-<small>偽名でもOKです。公開される名前になります(30文字まで)。</small>
-<label for="contact">連絡先</label>
-<input id="contact" maxlength="100" autocomplete="off" placeholder="メールアドレス または TikTokのID">
-<small>TikTokのIDは「@」より後ろの部分だけを入力してください。</small>
-<button id="submitBtn">この内容で応募する</button>
-<button id="cancelBtn" class="sub hide" style="margin-top:10px">キャンセル</button>
-</div>
-<div class="msg" id="msg"></div>
-</section>
-</div>
+<main id="app">
+<div id="boot" class="boot" role="status" aria-live="polite"><span id="bootText">読み込み中</span></div>
 </main>
+<noscript><p style="padding:24px;color:#f3efff">このページはJavaScriptを使います。JavaScriptを有効にしてください。</p></noscript>
+<script>
+// 画面が組み上がるまでの「読み込み中」アニメーション(最初に動く小さなスクリプト)
+(function(){var f=["読み込み中","読み込み中.","読み込み中..","読み込み中…"],i=0,t=document.getElementById("bootText");
+var h=setInterval(function(){if(!t.isConnected)return clearInterval(h);i=(i+1)%4;t.textContent=f[i];},350);})();
+</script>
+
+<script type="module">
+import { buildPublic } from "/layout.js";
+import { paintFromCache } from "/ui.js";
+buildPublic();        // レイアウトをJavaScriptで組み立てる
+paintFromCache();    // 前回の内容があれば、すぐ描く
+</script>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { renderRich } from "/rich.js";
+import { showLoading } from "/layout.js";
+import { store, plain, paintList, paintEvent, paintQuota, paintMe, setMsg, MSG } from "/ui.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyBUjjNiLy0ucpkozK5LWJMqzJWB3WAB7gQ",
@@ -145,14 +122,7 @@ let ev = null, myEntry = null, editing = false;
 const entryRef = uid => doc(db, "entries", link + "__" + uid);
 const isOpen = () => ev && ev.status === "open";
 const isFull = () => ev && ev.freeLimit > 0 && (ev.freeCount || 0) >= ev.freeLimit;
-function showQuota(){
-  const q = $("quota");
-  if (!ev || !(ev.freeLimit > 0) || !isOpen()) return q.classList.add("hide");
-  q.classList.remove("hide");
-  const left = Math.max(0, ev.freeLimit - (ev.freeCount || 0));
-  q.textContent = left > 0 ? "無料枠:残り " + left + " 人(定員 " + ev.freeLimit + " 人)" : "無料枠は満員になりました。";
-  q.className = "msg " + (left > 0 ? "ok" : "err");
-}
+function showQuota(){ paintQuota(ev); }
 
 // ── Firestore REST(SDKが遅い・固まるときの、代わりの通信方式) ──
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/roulette-gvn/databases/(default)/documents";
@@ -224,43 +194,56 @@ async function restEdit(user, name, contact){
   if (!r.ok) throw await restErr(r);
 }
 
-const plain = t => String(t || "").split(/\r?\n/).map(l => l.trim()).find(l => l) ?.replace(/^#+\s*/, "").replace(/\{([^{}]+?),\s*link=[^{}]+\}/g, "$1").replace(/\{\{|\}\}|\*\*/g, "").slice(0, 60) || "";
 
 async function loadList(){
-  $("evTitle").textContent = "開催中のイベント";
-  try {
-    let rows;
+  const cached = store.fresh("rl:list");
+  const refresh = async () => {
     try {
-      const s = await withTimeout(getDocs(query(collection(db, "events"), where("status", "==", "open"))), 7000);
-      rows = s.docs.map(d => ({ id: d.id, ...d.data() }));
-    } catch(e){ if (!slow(e)) throw e; console.warn("SDKが遅いのでRESTで読みます: events"); rows = await restList(); }
-    rows.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
-    const box = $("evDesc"); box.replaceChildren();
-    if (!rows.length) { $("evErr").textContent = "現在開催中のイベントはありません。"; return; }
-    rows.forEach(r => {
-      const a = document.createElement("a"); a.className = "evcard"; a.href = "/?link=" + encodeURIComponent(r.id);
-      const t = document.createElement("b"); t.textContent = r.title || r.id;
-      const d = document.createElement("span"); d.textContent = plain(r.description);
-      const go = document.createElement("i"); go.textContent = "応募ページを開く →";
-      a.append(t, d, go); box.append(a);
-    });
-  } catch(e){ $("evTitle").textContent = "読み込みに失敗しました"; $("evErr").textContent = errText(e); console.error(e); }
+      let rows;
+      try {
+        const s = await withTimeout(getDocs(query(collection(db, "events"), where("status", "==", "open"))), 7000);
+        rows = s.docs.map(d => ({ id: d.id, ...d.data() }));
+      } catch(e){ if (!slow(e)) throw e; console.warn("SDKが遅いのでRESTで読みます: events"); rows = await restList(); }
+      rows.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
+      const slim = rows.map(r => ({ id: r.id, title: r.title || r.id, sub: plain(r.description) }));
+      store.set("rl:list", { t: Date.now(), rows: slim });
+      paintList(slim);
+    } catch(e){
+      if (!cached) { $("evTitle").textContent = "読み込みに失敗しました"; $("evErr").textContent = errText(e); }
+      console.error(e);
+    }
+  };
+  if (cached && cached.rows) { refresh(); return; }   // 前回の一覧はもう表示済み。最新は裏で取得する
+  $("evTitle").textContent = "開催中のイベント";
+  await refresh();
 }
 
+const slimEv = d => ({ title: d.title || "", description: d.description || "", status: d.status || "closed", freeLimit: d.freeLimit || 0, freeCount: d.freeCount || 0 });
 async function loadEvent(){
   if (!link) return loadList();
   $("backLink").classList.remove("hide");
-  try {
-    const s = await smartGet("events", link);
-    if (!s.exists) { $("evTitle").textContent = "イベントが見つかりません"; $("evErr").textContent = "リンクが間違っているか、イベントが削除されました。"; return; }
-    ev = s.data;
-    $("evTitle").textContent = ev.title || "";
-    renderRich(ev.description || "", $("evDesc"));
-    showQuota();
-    if (!isOpen()) { $("evErr").textContent = "このイベントの応募は終了しました。"; }
-    $("body").classList.remove("hide");
-    if (!isOpen()) { $("loginBox").classList.add("hide"); }
-  } catch(e){ $("evTitle").textContent = "読み込みに失敗しました"; $("evErr").textContent = errText(e); console.error(e); }
+  const cached = store.fresh("rl:ev:" + link);
+  if (cached && cached.ev) ev = cached.ev;   // 前回の内容はもう表示済み。最新は裏で取得する
+  const refresh = async () => {
+    try {
+      const s = await smartGet("events", link);
+      if (!s.exists) {
+        store.del("rl:ev:" + link); ev = null;
+        $("body").classList.add("hide"); $("formBox").classList.add("hide");
+        $("evTitle").textContent = "イベントが見つかりません"; $("evDesc").replaceChildren();
+        $("evErr").textContent = "リンクが間違っているか、イベントが削除されました。"; return;
+      }
+      const fresh = slimEv(s.data), changed = JSON.stringify(fresh) !== JSON.stringify(ev);
+      ev = fresh; store.set("rl:ev:" + link, { t: Date.now(), ev });
+      paintEvent(ev);
+      if (changed && auth.currentUser) refreshUser(auth.currentUser);   // 開催状況や無料枠が変わっていたら、表示を更新する
+    } catch(e){
+      if (!cached) { $("evTitle").textContent = "読み込みに失敗しました"; $("evErr").textContent = errText(e); }
+      console.error(e);
+    }
+  };
+  if (cached && cached.ev) { refresh(); return; }
+  await refresh();
 }
 
 $("loginBtn").onclick = async () => {
@@ -272,12 +255,9 @@ $("logoutBtn").onclick = () => signOut(auth);
 
 function showApplied(){
   editing = false;
-  $("formArea").classList.add("hide");
-  $("doneArea").classList.remove("hide");
-  const t = myEntry.type === "paid" ? "有料" : myEntry.type === "out" ? "除外" : "無料";
-  $("doneText").textContent = "応募済みです。名前:" + myEntry.name + "(" + t + "応募)";
-  $("doneSub").textContent = "連絡先:" + myEntry.contact;
-  $("editBtn").classList.toggle("hide", !isOpen());
+  const u = auth.currentUser;
+  paintMe({ entry: myEntry, open: isOpen(), email: u && u.email });
+  if (u) store.set(meKey(u.uid), { entry: slimEntry(myEntry), verified: true, t: Date.now() });   // 次回すぐ表示できるよう保存
 }
 
 const DMSG = {
@@ -288,31 +268,51 @@ const DMSG = {
   expired: ["認証の有効期限が切れました。もう一度お試しください。", "err"],
 };
 
-await loadEvent();
+const meKey = uid => "rl:me:" + link + ":" + uid;
+const slimEntry = d => ({ name: d.name, contact: d.contact, type: d.type || "free" });
+let dresShown = false;
 
-onAuthStateChanged(auth, async user => {
-  $("formBox").classList.toggle("hide", !user || !ev);
-  if (ev && isOpen()) $("loginBox").classList.toggle("hide", !!user);
-  if (!user || !ev) return;
-  // 同じブラウザで管理画面にログインしていた場合は、応募者として扱わずログアウトする
-  try { if ((await user.getIdTokenResult()).claims.admin) { await signOut(auth); return; } } catch(e) {}
-  $("who").textContent = user.email || "ログイン中";
-  ["formArea","discordArea","doneArea"].forEach(i => $(i).classList.add("hide"));
-  say("読み込み中…");
-  const timer = setTimeout(() => say("読み込みに時間がかかっています。通信状態を確認して、ページを再読み込みしてください。", "err"), 30000);
+// 応募の状態を表示する(保存済みの内容を先に出し、そのあと最新を確認して差し替える)
+async function refreshUser(user){
+  if (editing) return;
+  const key = meKey(user.uid), cm = store.get(key);
+  const apply = (entry, verified) => {
+    myEntry = entry;
+    const r = paintMe({ entry, verified, open: isOpen(), full: isFull(), email: user.email });
+    say(r ? MSG[r] : "", r ? "err" : "");
+  };
+  if (cm) apply(cm.entry, cm.verified);
+  else { $("who").textContent = user.email || "ログイン中"; ["formArea","discordArea","doneArea"].forEach(i => $(i).classList.add("hide")); showLoading($("msg")); $("msg").className = "msg"; }
+  const timer = setTimeout(() => { if (!cm) say("読み込みに時間がかかっています。通信状態を確認して、ページを再読み込みしてください。", "err"); }, 30000);
   try {
     const token = await user.getIdToken();
     const s = await smartGet("entries", link + "__" + user.uid, token);
-    if (s.exists) { say(""); myEntry = s.data; return showApplied(); }
-    if (!isOpen()) return say("このイベントの応募は終了しました。", "err");
-    if (isFull()) return say("無料枠は満員です。有料応募を希望する場合は、TikTokのDMへ。", "err");
-    const v = await smartGet("discordVerified", user.uid, token);
-    $(v.exists ? "formArea" : "discordArea").classList.remove("hide");
-    say("");
-    if (dres === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
-    else if (dres && DMSG[dres]) say(DMSG[dres][0], DMSG[dres][1]);
+    let entry = null, verified = false;
+    if (s.exists) entry = slimEntry(s.data);
+    else verified = (await smartGet("discordVerified", user.uid, token)).exists;
+    store.set(key, { entry, verified, t: Date.now() });
+    if (!editing) apply(entry, verified);
+    if (!entry && dres && !dresShown) {
+      dresShown = true;
+      if (dres === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
+      else if (DMSG[dres]) say(DMSG[dres][0], DMSG[dres][1]);
+    }
   } catch(e){ say(errText(e), "err"); console.error(e); }
   finally { clearTimeout(timer); }
+}
+
+const eventReady = loadEvent();
+
+onAuthStateChanged(auth, async user => {
+  await eventReady;
+  $("formBox").classList.toggle("hide", !user || !ev);
+  if (ev && isOpen()) $("loginBox").classList.toggle("hide", !!user);
+  if (!user) { store.set("rl:auth", null); store.delPrefix("rl:me:"); return; }   // ログアウトしたら、端末に残した応募情報も消す
+  if (!ev) return;
+  // 同じブラウザで管理画面にログインしていた場合は、応募者として扱わずログアウトする
+  try { if ((await user.getIdTokenResult()).claims.admin) { await signOut(auth); return; } } catch(e) {}
+  store.set("rl:auth", { uid: user.uid, email: user.email || "" });
+  await refreshUser(user);
 });
 
 $("discordBtn").onclick = async () => {
