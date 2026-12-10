@@ -105,23 +105,29 @@ export function buildAdmin(){
 </section>
 
 <div id="adminArea" class="hide">
-<div class="row sp" style="margin-bottom:10px"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
+<div class="row sp" style="margin-bottom:10px"><span class="sub-t" id="who"></span>
+<span class="row" style="gap:6px"><button class="sub" id="openAll">すべて開く</button><button class="sub" id="closeAll">すべて閉じる</button><button class="sub" id="logoutBtn">ログアウト</button></span></div>
 
-<section class="box">
-<h2>イベント</h2>
+<section class="box" id="evBar">
 <div class="row"><select id="evSel" style="flex:1;min-width:0"></select><button class="sub" id="newEvBtn">+ 新しいイベント</button></div>
+<div class="msg" id="evMsg"></div>
+</section>
+
+<details class="box" id="sec-ev" open>
+<summary><span class="ttl">イベントの設定</span><span class="sum-note" id="evSum"></span></summary>
 <div id="evInfo" class="hide">
+<details class="sub" id="sub-link" open>
+<summary>リンクと開催状態<span class="sum-note" id="linkSum"></span></summary>
 <div class="linkbox" id="evLink"></div>
-<div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="editEvBtn">編集</button><button class="sub" id="toggleEvBtn"></button></div>
-<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-<div class="sub-t" style="margin-bottom:6px">無料の参加人数</div>
+<div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="editEvBtn">タイトル・説明文を編集</button><button class="sub" id="toggleEvBtn"></button></div>
+</details>
+<details class="sub" id="sub-limit">
+<summary>無料の参加人数<span class="sum-note" id="limSum"></span></summary>
 <div class="row"><select id="limMode"><option value="unlimited">無制限</option><option value="limit">制限</option></select>
 <input type="text" id="limNum" class="hide" inputmode="numeric" enterkeyhint="done" placeholder="人数を入力してEnter" style="width:190px"></div>
 <div class="sub-t" id="limInfo" style="margin-top:4px"></div>
+</details>
 </div>
-</div>
-<div class="msg" id="evMsg"></div>
-
 <div id="evForm" class="hide" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
 <label class="sub-t" for="evTitle">タイトル</label>
 <input type="text" id="evTitle" maxlength="60">
@@ -138,10 +144,10 @@ export function buildAdmin(){
 </div>
 <div class="row" style="margin-top:12px"><button id="saveEvBtn">作成する</button><button class="sub" id="cancelEvBtn">キャンセル</button></div>
 </div>
-</section>
+</details>
 
-<section class="box">
-<h2>お知らせ通知</h2>
+<details class="box" id="sec-push">
+<summary><span class="ttl">お知らせ通知</span><span class="sum-note" id="pushSum"></span></summary>
 <div class="sub-t" id="pushCount" style="margin-bottom:8px">登録者数を確認中…</div>
 <input type="text" id="pushTitle" maxlength="60" placeholder="タイトル(60文字まで)">
 <textarea id="pushBody" maxlength="200" placeholder="本文(200文字まで)" style="min-height:80px;margin-top:8px"></textarea>
@@ -149,11 +155,11 @@ export function buildAdmin(){
 <select id="pushLink"><option value="top">トップページ</option><option value="event">選択中のイベント</option></select></div>
 <div class="row" style="margin-top:10px"><button id="pushSend">通知を送る</button></div>
 <div class="msg" id="pushMsg"></div>
-</section>
+</details>
 
 <div id="evArea" class="hide">
-<section class="box">
-<h2>ルーレット抽選</h2>
+<details class="box" id="sec-roulette" open>
+<summary><span class="ttl">ルーレット抽選</span></summary>
 <div class="row" style="margin-bottom:10px">
 <label>無料の口数 <input type="number" id="wFree" value="1" min="0" step="1"></label>
 <label>有料の口数 <input type="number" id="wPaid" value="1" min="0" step="1"></label>
@@ -164,18 +170,18 @@ export function buildAdmin(){
 <div class="row" style="justify-content:center;margin-top:10px"><button id="spinBtn">ルーレットを回す</button></div>
 <div class="msg" id="spinMsg"></div>
 <div class="sub-t" style="margin-top:6px">当選者を除いて回したいときは、応募者一覧でその人の区分を「除外」にしてください。</div>
-</section>
+</details>
 
-<section class="box">
-<h2>応募者(<span id="count">0</span>人)</h2>
+<details class="box" id="sec-entries">
+<summary><span class="ttl">応募者(<span id="count">0</span>人)</span></summary>
 <div id="list"></div>
 <div class="msg err" id="listErr"></div>
-</section>
+</details>
 
-<section class="box">
-<h2>当選履歴</h2>
+<details class="box" id="sec-hist">
+<summary><span class="ttl">当選履歴</span><span class="sum-note" id="histSum"></span></summary>
 <div id="hist"></div>
-</section>
+</details>
 </div>
 </div>
 `);
