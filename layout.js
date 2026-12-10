@@ -29,6 +29,13 @@ export function buildPublic(){
 <div class="msg err" id="evErr"></div>
 </section>
 
+<section class="box hide" id="notifyBox">
+<h2>お知らせ通知</h2>
+<p id="notifyText" style="margin:0;color:var(--sub)"></p>
+<button id="notifyBtn" class="sub" style="margin-top:12px"></button>
+<div class="msg" id="notifyMsg"></div>
+</section>
+
 <div id="body" class="hide">
 <section class="box">
 <h2>無料で応募する条件</h2>
@@ -56,9 +63,14 @@ export function buildPublic(){
 <section class="box hide" id="formBox">
 <div class="row"><span id="who" style="color:var(--sub);font-size:14px"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
 <div id="discordArea" class="hide">
-<p style="margin:14px 0 4px;font-weight:700">先にDiscordで認証してください</p>
+<p style="margin:14px 0 4px;font-weight:700">認証 1/2:Discordで認証してください</p>
 <small>指定のDiscordサーバーに参加しているか確認します。参加していない場合は、先に<a href="https://discord.gg/ZwSvnS6H5d" target="_blank" rel="noopener">サーバーに参加</a>してください。</small>
 <button id="discordBtn">Discordで認証する</button>
+</div>
+<div id="chatterArea" class="hide">
+<div style="display:flex;align-items:center;gap:10px;margin-top:14px"><img src="/chatter-icon.png" alt="" width="36" height="36" style="border-radius:9px;flex:none"><p style="margin:0;font-weight:700">認証 2/2:Chatterで認証してください</p></div>
+<small>Chatterに登録した、通常のアカウント(ゲストは不可)かを確認します。まだ登録していない場合は、先に<a href="https://gvn-org-chat.onrender.com" target="_blank" rel="noopener">Chatterに登録</a>してください。</small>
+<button id="chatterBtn">Chatterで認証する</button>
 </div>
 <div id="doneArea" class="hide">
 <p style="margin:14px 0 4px;font-weight:700" id="doneText"></p>
@@ -122,9 +134,21 @@ export function buildAdmin(){
 <label class="r"><input type="radio" name="lt" value="random" checked>ランダム</label>
 <label class="r"><input type="radio" name="lt" value="custom">指定</label>
 <input type="text" id="evSlug" class="hide" maxlength="40" placeholder="英数字 - _ のみ(例: summer2026)" style="margin-top:6px">
+<div style="margin-top:10px"><label class="r"><input type="checkbox" id="evNotify">作成したら、通知を送る</label></div>
 </div>
 <div class="row" style="margin-top:12px"><button id="saveEvBtn">作成する</button><button class="sub" id="cancelEvBtn">キャンセル</button></div>
 </div>
+</section>
+
+<section class="box">
+<h2>お知らせ通知</h2>
+<div class="sub-t" id="pushCount" style="margin-bottom:8px">登録者数を確認中…</div>
+<input type="text" id="pushTitle" maxlength="60" placeholder="タイトル(60文字まで)">
+<textarea id="pushBody" maxlength="200" placeholder="本文(200文字まで)" style="min-height:80px;margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><span class="sub-t">タップしたときに開くページ:</span>
+<select id="pushLink"><option value="top">トップページ</option><option value="event">選択中のイベント</option></select></div>
+<div class="row" style="margin-top:10px"><button id="pushSend">通知を送る</button></div>
+<div class="msg" id="pushMsg"></div>
 </section>
 
 <div id="evArea" class="hide">

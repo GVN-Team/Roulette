@@ -13,7 +13,7 @@ export const store = {
 
 export function currentLink(){
   const q = new URLSearchParams(location.search); let l = q.get("link");
-  if (!l && q.get("discord")) { try { l = sessionStorage.getItem("eventLink"); } catch(e){} }
+  if (!l && (q.get("discord") || q.get("chatter"))) { try { l = sessionStorage.getItem("eventLink"); } catch(e){} }
   return l;
 }
 
@@ -67,10 +67,10 @@ export function paintEvent(ev){
 }
 
 // ── 応募の状態(応募済み / 応募フォーム / Discord認証) ──
-export function paintMe({ entry, verified, open, full, email }){
+export function paintMe({ entry, verified, chatter, open, full, email }){
   $("formBox").classList.remove("hide");
   $("who").textContent = email || "ログイン中";
-  ["formArea","discordArea","doneArea"].forEach(i => $(i).classList.add("hide"));
+  ["formArea","discordArea","chatterArea","doneArea"].forEach(i => $(i).classList.add("hide"));
   if (entry) {
     $("doneArea").classList.remove("hide");
     const t = entry.type === "paid" ? "有料" : entry.type === "out" ? "除外" : "無料";
@@ -81,7 +81,8 @@ export function paintMe({ entry, verified, open, full, email }){
   }
   if (!open) return "closed";
   if (full) return "full";
-  $(verified ? "formArea" : "discordArea").classList.remove("hide");
+  // 認証は2つ(Discord → Chatter)。両方済んでから、応募フォームを出す
+  $(!verified ? "discordArea" : !chatter ? "chatterArea" : "formArea").classList.remove("hide");
   return "";
 }
 export const MSG = {
@@ -98,6 +99,6 @@ export function paintFromCache(){
   paintEvent(c.ev);
   const hint = store.get("rl:auth"); if (!hint) return;
   const me = store.get("rl:me:" + link + ":" + hint.uid); if (!me) return;
-  const r = paintMe({ entry: me.entry, verified: me.verified, open: c.ev.status === "open", full: c.ev.freeLimit > 0 && (c.ev.freeCount || 0) >= c.ev.freeLimit, email: hint.email });
+  const r = paintMe({ entry: me.entry, verified: me.verified, chatter: me.chatter, open: c.ev.status === "open", full: c.ev.freeLimit > 0 && (c.ev.freeCount || 0) >= c.ev.freeLimit, email: hint.email });
   setMsg(r ? MSG[r] : "", r ? "err" : "");
 }

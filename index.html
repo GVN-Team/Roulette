@@ -81,6 +81,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { showLoading } from "/layout.js";
+import { initPush } from "/notify.js";
 import { store, plain, paintList, paintEvent, paintQuota, paintMe, setMsg, MSG } from "/ui.js";
 
 const app = initializeApp({
@@ -110,13 +111,13 @@ function errText(e){
 
 // ── どのイベントか(?link=…)。Discord認証から戻ったときは、直前のリンクを復元する ──
 const q = new URLSearchParams(location.search);
-const dres = q.get("discord"), dreason = q.get("reason");
+const dres = q.get("discord"), cres = q.get("chatter"), dreason = q.get("reason");
 let link = q.get("link");
 try {
   if (link) sessionStorage.setItem("eventLink", link);
-  else if (dres) link = sessionStorage.getItem("eventLink");
+  else if (dres || cres) link = sessionStorage.getItem("eventLink");
 } catch(e) {}
-if (dres || link) history.replaceState(null, "", location.pathname + (link ? "?link=" + encodeURIComponent(link) : ""));
+if (dres || cres || link) history.replaceState(null, "", location.pathname + (link ? "?link=" + encodeURIComponent(link) : ""));
 
 let ev = null, myEntry = null, editing = false;
 const entryRef = uid => doc(db, "entries", link + "__" + uid);
@@ -257,7 +258,7 @@ function showApplied(){
   editing = false;
   const u = auth.currentUser;
   paintMe({ entry: myEntry, open: isOpen(), email: u && u.email });
-  if (u) store.set(meKey(u.uid), { entry: slimEntry(myEntry), verified: true, t: Date.now() });   // 次回すぐ表示できるよう保存
+  if (u) store.set(meKey(u.uid), { entry: slimEntry(myEntry), verified: true, chatter: true, t: Date.now() });   // 次回すぐ表示できるよう保存
 }
 
 const DMSG = {
@@ -270,38 +271,50 @@ const DMSG = {
 
 const meKey = uid => "rl:me:" + link + ":" + uid;
 const slimEntry = d => ({ name: d.name, contact: d.contact, type: d.type || "free" });
+const CMSG = {
+  not_registered: ["Chatterに登録されたアカウントが見つかりません。通常のアカウントを作成(登録)してから、もう一度認証してください。ゲストアカウントは使えません。", "err"],
+  linked_other: ["このChatterアカウントは、別のGoogleアカウントで認証済みです。", "err"],
+  denied: ["Chatterの認証がキャンセルされました。", "err"],
+  expired: ["認証の有効期限が切れました。もう一度お試しください。", "err"],
+};
 let dresShown = false;
 
 // 応募の状態を表示する(保存済みの内容を先に出し、そのあと最新を確認して差し替える)
 async function refreshUser(user){
   if (editing) return;
   const key = meKey(user.uid), cm = store.get(key);
-  const apply = (entry, verified) => {
+  const apply = (entry, verified, chatter) => {
     myEntry = entry;
-    const r = paintMe({ entry, verified, open: isOpen(), full: isFull(), email: user.email });
+    const r = paintMe({ entry, verified, chatter, open: isOpen(), full: isFull(), email: user.email });
     say(r ? MSG[r] : "", r ? "err" : "");
   };
-  if (cm) apply(cm.entry, cm.verified);
+  if (cm) apply(cm.entry, cm.verified, cm.chatter);
   else { $("who").textContent = user.email || "ログイン中"; ["formArea","discordArea","doneArea"].forEach(i => $(i).classList.add("hide")); showLoading($("msg")); $("msg").className = "msg"; }
   const timer = setTimeout(() => { if (!cm) say("読み込みに時間がかかっています。通信状態を確認して、ページを再読み込みしてください。", "err"); }, 30000);
   try {
     const token = await user.getIdToken();
     const s = await smartGet("entries", link + "__" + user.uid, token);
-    let entry = null, verified = false;
+    let entry = null, verified = false, chatter = false;
     if (s.exists) entry = slimEntry(s.data);
-    else verified = (await smartGet("discordVerified", user.uid, token)).exists;
-    store.set(key, { entry, verified, t: Date.now() });
-    if (!editing) apply(entry, verified);
-    if (!entry && dres && !dresShown) {
+    else {
+      const [d, c] = await Promise.all([smartGet("discordVerified", user.uid, token), smartGet("chatterVerified", user.uid, token)]);
+      verified = d.exists; chatter = c.exists;
+    }
+    store.set(key, { entry, verified, chatter, t: Date.now() });
+    if (!editing) apply(entry, verified, chatter);
+    if (!entry && (dres || cres) && !dresShown) {
       dresShown = true;
-      if (dres === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
-      else if (DMSG[dres]) say(DMSG[dres][0], DMSG[dres][1]);
+      const res = cres || dres, tbl = cres ? CMSG : DMSG, name = cres ? "Chatter" : "Discord";
+      if (res === "ok") say(verified && chatter ? "DiscordとChatterの認証が完了しました。応募者名と連絡先を入力してください。" : name + "の認証が完了しました。続けて、もう一方の認証をしてください。", "ok");
+      else if (res === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
+      else if (tbl[res]) say(tbl[res][0], tbl[res][1]);
     }
   } catch(e){ say(errText(e), "err"); console.error(e); }
   finally { clearTimeout(timer); }
 }
 
 const eventReady = loadEvent();
+initPush(API_URL);   // 通知のボタン(Web Push)
 
 onAuthStateChanged(auth, async user => {
   await eventReady;
@@ -315,20 +328,23 @@ onAuthStateChanged(auth, async user => {
   await refreshUser(user);
 });
 
-$("discordBtn").onclick = async () => {
-  const user = auth.currentUser, btn = $("discordBtn");
+// Discord / Chatter の認証ページへ移動する(バックエンドが認証ページのURLを作る)
+async function startAuth(kind, btnId, label){
+  const user = auth.currentUser, btn = $(btnId);
   if (!user) return say("ログインが切れました。ログインし直してください。", "err");
   if (!API_URL) return say("応募ページの設定(API_URL)が読み込めません。RenderのEnvironmentに API_URL を入れ、Build Command を設定して再デプロイしてください。", "err");
-  btn.disabled = true; say("Discordへ移動します…");
+  btn.disabled = true; say(label + "へ移動します…");
   try {
     let res;
-    try { res = await fetch(API_URL + "/api/discord/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: await user.getIdToken() }) }); }
+    try { res = await fetch(API_URL + "/api/" + kind + "/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: await user.getIdToken() }) }); }
     catch(e){ throw new Error("Workerに接続できません(URLの間違い、またはCORS設定を確認してください)"); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error("サーバーエラー(" + res.status + "): " + (data.error || "原因不明"));
     location.href = data.url;
   } catch(e){ say(e.message, "err"); btn.disabled = false; }
-};
+}
+$("discordBtn").onclick = () => startAuth("discord", "discordBtn", "Discord");
+$("chatterBtn").onclick = () => startAuth("chatter", "chatterBtn", "Chatter");
 
 // ── 編集 ──
 $("editBtn").onclick = () => {
