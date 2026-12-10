@@ -2,11 +2,27 @@
 //  1. POST /api/admin-login          管理者パスワードを照合し、Firebaseの管理者トークンを返す
 //  2. POST /api/discord/start        Googleログイン済みか確認し、Discord認証ページのURLを返す
 //  3. GET  /api/discord/callback     Discordから戻ってきた人が指定サーバーに参加しているか確認し、結果をFirestoreに保存
+//  4. Chatter認証(Discordと同じ形のOAuth)
+//       POST /api/chatter/start       Googleログイン済みか確認し、Chatterの認証ページのURLを返す
+//       GET  /api/chatter/callback    Chatterから戻ってきた人が「登録済みの通常アカウント」か確認し、結果をFirestoreに保存
+//  5. Web Push(通知)
+//       GET  /api/push/key            通知の登録に使う公開鍵を返す(鍵は初回に自動で作られ、Firestoreに保存される)
+//       POST /api/push/subscribe      通知の登録を保存
+//       POST /api/push/unsubscribe    通知の登録を解除
+//       POST /api/push/count          登録者数(管理者のみ)
+//       POST /api/push/send           通知を送る(管理者のみ。20件ずつ送るので、呼び出し側が続きを繰り返し呼ぶ)
 //
-// シークレット(type: secret): ADMIN_PASSWORD, FIREBASE_SERVICE_ACCOUNT(JSON丸ごと), DISCORD_CLIENT_SECRET
+// シークレット(type: secret): ADMIN_PASSWORD, FIREBASE_SERVICE_ACCOUNT(JSON丸ごと), DISCORD_CLIENT_SECRET, CHATTER_CLIENT_SECRET
 // 変数(普通の変数でOK):        DISCORD_CLIENT_ID, ALLOWED_ORIGIN(フロントのURL。例 https://xxxx.onrender.com)
+//                              (任意) CHATTER_CLIENT_ID … 未設定ならコード内の値(184207557044426150)を使う
+//                              (任意) VAPID_SUBJECT … 通知の送り主として名乗る連絡先(mailto:… か https://…)。未設定なら ALLOWED_ORIGIN を使う
+
+import { encryptPayload, vapidAuthHeader } from "./push.js";
 
 const GUILD_ID = "1545048902032556173";
+const CHATTER_AUTH_URL = "https://gvn-org-chat.onrender.com/main/authorize";
+const CHATTER_API = "https://chatter-login.sabug7405-f72.workers.dev";
+const chatterClientId = (env) => env.CHATTER_CLIENT_ID || "184207557044426150";
 const enc = new TextEncoder(), dec = new TextDecoder();
 const RS = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 
@@ -20,8 +36,8 @@ const fromB64url = (s) => {
   return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 };
 const cors = (origin) => ({
-  "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type", "Vary": "Origin",
+  "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization", "Vary": "Origin",
 });
 const json = (obj, status, origin) =>
   new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json", ...cors(origin) } });
@@ -58,7 +74,7 @@ const makeCustomToken = (sa) => {
 };
 
 // FirebaseのIDトークン(Googleログイン済みの証明)を検証して、uidを返す
-async function verifyIdToken(sa, token) {
+async function verifyIdTokenPayload(sa, token) {
   const [h, p, s] = String(token || "").split(".");
   if (!s) throw new Error("ログイン情報が正しくありません");
   const header = JSON.parse(dec.decode(fromB64url(h))), payload = JSON.parse(dec.decode(fromB64url(p)));
@@ -70,12 +86,13 @@ async function verifyIdToken(sa, token) {
   const now = Math.floor(Date.now() / 1000);
   if (!ok || payload.aud !== sa.project_id || payload.iss !== "https://securetoken.google.com/" + sa.project_id || payload.exp < now || !payload.sub)
     throw new Error("ログイン情報が無効か期限切れです。ログインし直してください");
-  return payload.sub;
+  return payload;
 }
+const verifyIdToken = async (sa, token) => (await verifyIdTokenPayload(sa, token)).sub;
 
 // 改ざん防止つきの state(誰の認証かを Discord 往復の間だけ持ち運ぶ)
 async function hmac(env, data) {
-  const key = await crypto.subtle.importKey("raw", enc.encode("state:" + env.DISCORD_CLIENT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", enc.encode("state:" + (env.DISCORD_CLIENT_SECRET || env.CHATTER_CLIENT_SECRET)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
 
@@ -94,18 +111,95 @@ async function firestoreToken(sa) {
 const fsUrl = (sa, path) => `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/${path}`;
 const fsDoc = (obj) => ({ fields: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, v instanceof Date ? { timestampValue: v.toISOString() } : { stringValue: String(v) }])) });
 
-async function saveVerified(sa, uid, discord) {
+// kind: "discord" か "chatter"。<kind>Links(1つのアカウントを複数のGoogleアカウントで使い回せないようにする)と、<kind>Verified(認証済みの印)に保存する
+async function saveVerified(sa, uid, who, kind = "discord") {
   const at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" };
-  // 1つのDiscordアカウントを複数のGoogleアカウントで使い回せないようにする
-  const link = await fetch(fsUrl(sa, "discordLinks/" + discord.id) + "?currentDocument.exists=false", { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ uid, username: discord.username, createdAt: new Date() })) });
+  const link = await fetch(fsUrl(sa, kind + "Links/" + who.id) + "?currentDocument.exists=false", { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ uid, username: who.username, createdAt: new Date() })) });
   if (link.status === 409 || link.status === 400) {
-    const cur = await fetch(fsUrl(sa, "discordLinks/" + discord.id), { headers: auth });
+    const cur = await fetch(fsUrl(sa, kind + "Links/" + who.id), { headers: auth });
     const cd = cur.ok ? await cur.json() : null;
     if (!cd || cd.fields?.uid?.stringValue !== uid) return "linked_other";
   } else if (!link.ok) throw new Error("Firestore書き込み失敗(" + link.status + "): " + (await link.text()).slice(0, 150));
-  const ver = await fetch(fsUrl(sa, "discordVerified/" + uid), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ discordId: discord.id, username: discord.username, verifiedAt: new Date() })) });
+  const ver = await fetch(fsUrl(sa, kind + "Verified/" + uid), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ [kind + "Id"]: who.id, username: who.username, verifiedAt: new Date() })) });
   if (!ver.ok) throw new Error("Firestore書き込み失敗(" + ver.status + "): " + (await ver.text()).slice(0, 150));
   return "ok";
+}
+
+// ── Web Push ──
+const PUSH_HOSTS = [".googleapis.com", ".mozilla.com", ".push.apple.com", ".notify.windows.com"];   // 正規の通知サービスだけ許可(悪用防止)
+const fsBase = (sa) => `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
+const sha256hex = async (str) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(str))), (b) => b.toString(16).padStart(2, "0")).join("");
+const httpErr = (status, message) => Object.assign(new Error(message), { status });
+
+// 通知用の署名鍵(VAPID)。初回に自動で作ってFirestoreの config/vapid に保存する(サーバーからだけ読み書きできる)
+let vapidMem = null;
+async function getVapid(sa, at) {
+  if (vapidMem) return vapidMem;
+  const auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" }, u = fsUrl(sa, "config/vapid");
+  let r = await fetch(u, { headers: auth });
+  if (r.status === 404) {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const jwk = JSON.stringify(await crypto.subtle.exportKey("jwk", kp.privateKey));
+    const pub = b64url(await crypto.subtle.exportKey("raw", kp.publicKey));
+    const w = await fetch(u + "?currentDocument.exists=false", { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ jwk, publicKey: pub, createdAt: new Date() })) });
+    if (!w.ok) r = await fetch(u, { headers: auth });   // 同時に別の処理が先に作っていた
+    else r = null;
+    if (r === null) { vapidMem = { key: await crypto.subtle.importKey("jwk", JSON.parse(jwk), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]), pub }; return vapidMem; }
+  }
+  if (!r.ok) throw new Error("通知用の鍵の読み込みに失敗(" + r.status + ")");
+  const f = (await r.json()).fields;
+  vapidMem = { key: await crypto.subtle.importKey("jwk", JSON.parse(f.jwk.stringValue), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]), pub: f.publicKey.stringValue };
+  return vapidMem;
+}
+
+async function requireAdmin(request, sa) {
+  const m = (request.headers.get("Authorization") || "").match(/^Bearer (.+)$/);
+  if (!m) throw httpErr(401, "管理者のログインが必要です");
+  let payload;
+  try { payload = await verifyIdTokenPayload(sa, m[1]); } catch (e) { throw httpErr(401, e.message); }
+  if (payload.admin !== true) throw httpErr(403, "管理者権限がありません");
+}
+
+function validEndpoint(ep) {
+  if (typeof ep !== "string" || ep.length > 1000 || !/^https:\/\//.test(ep)) return false;
+  let host; try { host = new URL(ep).hostname; } catch { return false; }
+  return PUSH_HOSTS.some((h) => host.endsWith(h) || host === h.slice(1));
+}
+function validKeys(k) {
+  try { return fromB64url(k.p256dh).length === 65 && fromB64url(k.auth).length === 16; } catch { return false; }
+}
+
+async function pushSend(env, sa, request, origin) {
+  const b = await request.json().catch(() => ({}));
+  const title = typeof b.title === "string" ? b.title.trim() : "", text = typeof b.body === "string" ? b.body.trim() : "";
+  const link = typeof b.url === "string" && b.url.startsWith("/") ? b.url : "/";
+  if (!title || title.length > 60) throw httpErr(400, "タイトルは1〜60文字で入力してください");
+  if (text.length > 200) throw httpErr(400, "本文は200文字以内にしてください");
+  if (link.length > 200) throw httpErr(400, "リンクが長すぎます");
+  const subject = env.VAPID_SUBJECT || env.ALLOWED_ORIGIN;
+  if (!subject) throw httpErr(500, "ALLOWED_ORIGIN(または VAPID_SUBJECT)が未設定です");
+  const at = await firestoreToken(sa), v = await getVapid(sa, at), auth = { Authorization: "Bearer " + at };
+  const cursor = typeof b.cursor === "string" && b.cursor ? "&pageToken=" + encodeURIComponent(b.cursor) : "";
+  const lr = await fetch(fsBase(sa) + "/pushSubs?pageSize=20" + cursor, { headers: auth });
+  if (!lr.ok) throw new Error("登録者の読み込みに失敗(" + lr.status + ")");
+  const data = await lr.json(), docs = data.documents || [];
+  const bytes = enc.encode(JSON.stringify({ title, body: text, url: link })), hdrs = {};
+  const out = await Promise.all(docs.map(async (d) => {
+    try {
+      const f = d.fields, sub = { endpoint: f.endpoint.stringValue, p256dh: f.p256dh.stringValue, auth: f.auth.stringValue };
+      const o = new URL(sub.endpoint).origin;
+      hdrs[o] = hdrs[o] || await vapidAuthHeader(v, sub.endpoint, subject);
+      const r = await fetch(sub.endpoint, { method: "POST", body: await encryptPayload(sub, bytes),
+        headers: { Authorization: hdrs[o], "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "normal" } });
+      if (r.status === 404 || r.status === 410) { await fetch("https://firestore.googleapis.com/v1/" + d.name, { method: "DELETE", headers: auth }); return "removed"; }   // 解除済み・無効な登録は削除
+      if (r.ok) return "sent";
+      console.error("push failed", r.status, (await r.text()).slice(0, 120));
+      return "failed:" + r.status;
+    } catch (e) { console.error("push error", e && e.message); return "failed:" + (e && e.message); }
+  }));
+  const failed = out.filter((x) => x.startsWith("failed"));
+  return json({ sent: out.filter((x) => x === "sent").length, removed: out.filter((x) => x === "removed").length, failed: failed.length,
+    errors: [...new Set(failed)].slice(0, 3), next: data.nextPageToken || null }, 200, origin);
 }
 
 export default {
@@ -133,7 +227,7 @@ export default {
         if (missing.length) return json({ error: "サーバーの設定が足りません: " + missing.join(", ") }, 500, origin);
         const { idToken } = await request.json().catch(() => ({}));
         const uid = await verifyIdToken(loadServiceAccount(env), idToken);
-        const st = b64url(enc.encode(JSON.stringify({ uid, exp: Math.floor(Date.now() / 1000) + 600 })));
+        const st = b64url(enc.encode(JSON.stringify({ uid, k: "discord", exp: Math.floor(Date.now() / 1000) + 600 })));
         const state = st + "." + (await hmac(env, st));
         const authUrl = "https://discord.com/oauth2/authorize?" + new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", redirect_uri: redirectUri, scope: "identify guilds", state });
         return json({ url: authUrl }, 200, origin);
@@ -146,7 +240,8 @@ export default {
         if (url.searchParams.get("error")) return back("denied");
         const [st, sig] = (url.searchParams.get("state") || "").split(".");
         if (!st || !sig || !(await sameString(sig, await hmac(env, st)))) return back("error", "state不正");
-        const { uid, exp } = JSON.parse(dec.decode(fromB64url(st)));
+        const { uid, exp, k } = JSON.parse(dec.decode(fromB64url(st)));
+        if (k && k !== "discord") return back("error", "state不正");
         if (exp < Math.floor(Date.now() / 1000)) return back("expired");
 
         const tr = await fetch("https://discord.com/api/oauth2/token", {
@@ -160,15 +255,91 @@ export default {
         if (!gr.ok || !ur.ok) return back("error", "Discord情報の取得失敗(" + gr.status + "/" + ur.status + ")");
         const guilds = await gr.json(), me = await ur.json();
         if (!guilds.some((g) => g.id === GUILD_ID)) return back("not_member");
-        const result = await saveVerified(loadServiceAccount(env), uid, { id: me.id, username: me.username });
+        const result = await saveVerified(loadServiceAccount(env), uid, { id: me.id, username: me.username }, "discord");
         return back(result);
+      }
+      // ── Chatter認証: 開始 ──
+      if (url.pathname === "/api/chatter/start" && request.method === "POST") {
+        const missing = ["CHATTER_CLIENT_SECRET", "FIREBASE_SERVICE_ACCOUNT", "ALLOWED_ORIGIN"].filter((k) => !env[k]);
+        if (missing.length) return json({ error: "サーバーの設定が足りません: " + missing.join(", ") }, 500, origin);
+        const { idToken } = await request.json().catch(() => ({}));
+        const uid = await verifyIdToken(loadServiceAccount(env), idToken);
+        const st = b64url(enc.encode(JSON.stringify({ uid, k: "chatter", exp: Math.floor(Date.now() / 1000) + 600 })));
+        const state = st + "." + (await hmac(env, st));
+        const authUrl = CHATTER_AUTH_URL + "?" + new URLSearchParams({ client_id: chatterClientId(env), redirect_uri: url.origin + "/api/chatter/callback", response_type: "code", scope: "identify", state });
+        return json({ url: authUrl }, 200, origin);
+      }
+
+      // ── Chatter認証: 戻り ──
+      if (url.pathname === "/api/chatter/callback" && request.method === "GET") {
+        if (!env.ALLOWED_ORIGIN) return new Response("ALLOWED_ORIGIN が未設定です", { status: 500 });
+        const back = (r, reason) => Response.redirect(env.ALLOWED_ORIGIN + "/?chatter=" + r + (reason ? "&reason=" + encodeURIComponent(String(reason).slice(0, 120)) : ""), 302);
+        if (url.searchParams.get("error")) return back("denied");
+        const [st, sig] = (url.searchParams.get("state") || "").split(".");
+        if (!st || !sig || !(await sameString(sig, await hmac(env, st)))) return back("error", "state不正");
+        const { uid, exp, k } = JSON.parse(dec.decode(fromB64url(st)));
+        if (k !== "chatter") return back("error", "state不正");
+        if (exp < Math.floor(Date.now() / 1000)) return back("expired");
+
+        const tr = await fetch(CHATTER_API + "/oauth/token", {
+          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ grant_type: "authorization_code", code: url.searchParams.get("code") || "", redirect_uri: url.origin + "/api/chatter/callback", client_id: chatterClientId(env), client_secret: env.CHATTER_CLIENT_SECRET || "" }),
+        });
+        const tk = await tr.json().catch(() => ({}));
+        if (!tr.ok) { console.error("chatter token", JSON.stringify(tk)); return back("error", "Chatterトークン取得失敗: " + (tk.error_description || tk.error || tr.status)); }
+        const ur = await fetch(CHATTER_API + "/oauth/userinfo", { headers: { Authorization: "Bearer " + tk.access_token } });
+        if (!ur.ok) return back("error", "Chatter情報の取得失敗(" + ur.status + ")");
+        const me = await ur.json();
+        if (me.registered !== true) return back("not_registered");   // 登録済みの通常アカウントだけ通す(ゲストなどは不可)
+        const id = String(me.id ?? me.chatter_id ?? "");
+        if (!id) return back("error", "ChatterのIDを取得できませんでした");
+        return back(await saveVerified(loadServiceAccount(env), uid, { id, username: me.username || me.chatter_id || "" }, "chatter"));
+      }
+
+      // ── Web Push ──
+      if (url.pathname.startsWith("/api/push/")) {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env);
+        if (url.pathname === "/api/push/key" && request.method === "GET") {
+          const v = await getVapid(sa, await firestoreToken(sa));
+          return json({ key: v.pub }, 200, origin);
+        }
+        if (url.pathname === "/api/push/subscribe" && request.method === "POST") {
+          const b = await request.json().catch(() => ({})), k = b.keys || {};
+          if (!validEndpoint(b.endpoint) || !validKeys(k)) return json({ error: "通知の登録情報が正しくありません" }, 400, origin);
+          const at = await firestoreToken(sa);
+          const r = await fetch(fsUrl(sa, "pushSubs/" + await sha256hex(b.endpoint)), { method: "PATCH", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" },
+            body: JSON.stringify(fsDoc({ endpoint: b.endpoint, p256dh: k.p256dh, auth: k.auth, updatedAt: new Date() })) });
+          if (!r.ok) throw new Error("登録の保存に失敗(" + r.status + ")");
+          return json({ ok: true }, 200, origin);
+        }
+        if (url.pathname === "/api/push/unsubscribe" && request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          if (typeof b.endpoint !== "string" || b.endpoint.length > 1000) return json({ error: "bad request" }, 400, origin);
+          const at = await firestoreToken(sa);
+          await fetch(fsUrl(sa, "pushSubs/" + await sha256hex(b.endpoint)), { method: "DELETE", headers: { Authorization: "Bearer " + at } });
+          return json({ ok: true }, 200, origin);
+        }
+        if (url.pathname === "/api/push/count" && request.method === "POST") {
+          await requireAdmin(request, sa);
+          const at = await firestoreToken(sa);
+          const r = await fetch(fsBase(sa) + ":runAggregationQuery", { method: "POST", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" },
+            body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: "pushSubs" }] }, aggregations: [{ alias: "n", count: {} }] } }) });
+          if (!r.ok) throw new Error("登録者数の取得に失敗(" + r.status + ")");
+          const j = await r.json();
+          return json({ count: Number(j[0]?.result?.aggregateFields?.n?.integerValue || 0) }, 200, origin);
+        }
+        if (url.pathname === "/api/push/send" && request.method === "POST") {
+          await requireAdmin(request, sa);
+          return await pushSend(env, sa, request, origin);
+        }
       }
       return json({ error: "not found" }, 404, origin);
     } catch (e) {
       console.error("error:", url.pathname, e && e.message);
-      if (url.pathname === "/api/discord/callback" && env.ALLOWED_ORIGIN)
-        return Response.redirect(env.ALLOWED_ORIGIN + "/?discord=error&reason=" + encodeURIComponent(String(e.message).slice(0, 120)), 302);
-      return json({ error: (e && e.message) || "原因不明" }, 500, origin);
+      if ((url.pathname === "/api/discord/callback" || url.pathname === "/api/chatter/callback") && env.ALLOWED_ORIGIN)
+        return Response.redirect(env.ALLOWED_ORIGIN + "/?" + (url.pathname.includes("chatter") ? "chatter" : "discord") + "=error&reason=" + encodeURIComponent(String(e.message).slice(0, 120)), 302);
+      return json({ error: (e && e.message) || "原因不明" }, (e && e.status) || 500, origin);
     }
   },
 };
