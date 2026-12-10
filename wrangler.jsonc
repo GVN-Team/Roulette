@@ -4,5 +4,10 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
   // ダッシュボードで追加した「変数」を、デプロイのたびに消さないための設定
-  "keep_vars": true
+  "keep_vars": true,
+  // Chatterの認証用Worker(chatter-login)を、内部で直接呼ぶための設定。
+  // service は、ChatterのWorkerの名前(URLの「chatter-login.○○.workers.dev」の最初の部分)と同じにする
+  "services": [
+    { "binding": "CHATTER", "service": "chatter-login" }
+  ]
 }

@@ -23,6 +23,9 @@ const GUILD_ID = "1545048902032556173";
 const CHATTER_AUTH_URL = "https://gvn-org-chat.onrender.com/main/authorize";
 const CHATTER_API = "https://chatter-login.sabug7405-f72.workers.dev";
 const chatterClientId = (env) => env.CHATTER_CLIENT_ID || "184207557044426150";
+// ChatterのAPIは、同じCloudflareアカウントの別Workerなので、URLで直接呼ぶと404(エラー1042)になる。
+// wrangler.jsonc の「サービスバインディング(CHATTER)」経由で呼ぶ。(バインディングが無ければ、URLで呼ぶ)
+const chatterFetch = (env, path, init) => env.CHATTER && env.CHATTER.fetch ? env.CHATTER.fetch(CHATTER_API + path, init) : fetch(CHATTER_API + path, init);
 const enc = new TextEncoder(), dec = new TextDecoder();
 const RS = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 
@@ -281,14 +284,14 @@ export default {
         if (k !== "chatter") return back("error", "state不正");
         if (exp < Math.floor(Date.now() / 1000)) return back("expired");
 
-        const tr = await fetch(CHATTER_API + "/oauth/token", {
+        const tr = await chatterFetch(env, "/oauth/token", {
           method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({ grant_type: "authorization_code", code: url.searchParams.get("code") || "", redirect_uri: url.origin + "/api/chatter/callback", client_id: chatterClientId(env), client_secret: env.CHATTER_CLIENT_SECRET || "" }),
         });
-        const tk = await tr.json().catch(() => ({}));
-        if (!tr.ok) { console.error("chatter token", JSON.stringify(tk)); return back("error", "Chatterトークン取得失敗: " + (tk.error_description || tk.error || tr.status)); }
-        const ur = await fetch(CHATTER_API + "/oauth/userinfo", { headers: { Authorization: "Bearer " + tk.access_token } });
-        if (!ur.ok) return back("error", "Chatter情報の取得失敗(" + ur.status + ")");
+        const ttxt = await tr.text(); let tk = {}; try { tk = JSON.parse(ttxt); } catch {}
+        if (!tr.ok) { console.error("chatter token", tr.status, ttxt.slice(0, 200)); return back("error", "Chatterトークン取得失敗(" + tr.status + "): " + (tk.error_description || tk.error || ttxt.replace(/\s+/g, " ").slice(0, 80))); }
+        const ur = await chatterFetch(env, "/oauth/userinfo", { headers: { Authorization: "Bearer " + tk.access_token } });
+        if (!ur.ok) { const t = await ur.text(); console.error("chatter userinfo", ur.status, t.slice(0, 200)); return back("error", "Chatter情報の取得失敗(" + ur.status + "): " + t.replace(/\s+/g, " ").slice(0, 80)); }
         const me = await ur.json();
         if (me.registered !== true) return back("not_registered");   // 登録済みの通常アカウントだけ通す(ゲストなどは不可)
         const id = String(me.id ?? me.chatter_id ?? "");
