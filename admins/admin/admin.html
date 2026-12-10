@@ -82,8 +82,8 @@ var h=setInterval(function(){if(!t.isConnected)return clearInterval(h);i=(i+1)%4
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, setPersistence, browserSessionPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { initializeAuth, browserSessionPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { initializeFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich, contactEl } from "/rich.js";
 import { buildAdmin, showLoading } from "/layout.js";
 
@@ -97,7 +97,11 @@ const app = initializeApp({
   messagingSenderId: "231334888261",
   appId: "1:231334888261:web:15936b9432c87f4dee742c"
 }, "admin"); // 応募ページとは別名のアプリにして、ログイン状態を完全に分ける
-const auth = getAuth(app), db = getFirestore(app);
+// 管理者のログインは、このタブを閉じたら消える(sessionStorage)。保存場所を最初から決めておくことで、初期化で固まらないようにする
+const auth = initializeAuth(app, { persistence: browserSessionPersistence });
+// 通信環境によってFirestoreが固まることがあるため、確実に動くlong polling方式を使う
+const db = initializeFirestore(app, { experimentalForceLongPolling: true });
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props||{}); kids.forEach(k => e.append(k)); return e; };
 const errText = e => (e && e.code === "permission-denied") ? "権限がありません。ログインし直すか、Firestoreルールが最新(イベント対応版)か確認してください。" : "エラー: " + ((e && (e.code || e.message)) || "不明");
@@ -121,30 +125,32 @@ let rot = 0, spinning = false;
 // ── ログイン ──
 async function login(){
   const err = $("loginErr"), btn = $("loginBtn");
-  err.textContent = "";
+  const note = (t, bad) => { err.textContent = t; err.className = "msg" + (bad ? " err" : ""); };
+  note("");
   const password = $("pw").value;
-  if (!password) { err.textContent = "パスワードを入力してください。"; return; }
-  if (!API_URL) { err.textContent = "管理画面の設定(API_URL)が読み込めません。RenderのEnvironmentに API_URL を入れ、Build Command を設定して再デプロイしてください。"; return; }
-  btn.disabled = true;
+  if (!password) return note("パスワードを入力してください。", true);
+  if (!API_URL) return note("管理画面の設定(API_URL)が読み込めません。RenderのEnvironmentに API_URL を入れ、Build Command を設定して再デプロイしてください。", true);
+  btn.disabled = true; note("サーバーに接続中…");
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
   try {
     let res;
-    try { res = await fetch(API_URL + "/api/admin-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) }); }
-    catch(e){ throw new Error("Workerに接続できません(URLの間違い、またはCORS設定を確認してください)"); }
+    try { res = await fetch(API_URL + "/api/admin-login", { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) }); }
+    catch(e){ throw new Error(e.name === "AbortError" ? "サーバーから応答がありません。通信状態を確認して、もう一度お試しください。" : "Workerに接続できません(URLの間違い、またはCORS設定を確認してください)"); }
+    finally { clearTimeout(timer); }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) throw new Error("パスワードが違います。");
     if (res.status === 429) throw new Error("試行回数が多すぎます。しばらく待ってください。");
     if (!res.ok) throw new Error("サーバーエラー(" + res.status + "): " + (data.error || "原因不明"));
-    await signInWithCustomToken(auth, data.token);
-    $("pw").value = "";
-  } catch(e){ err.textContent = e.message || errText(e); console.error(e); }
+    note("ログイン中…");
+    await withTimeout(signInWithCustomToken(auth, data.token), 15000, "Firebaseへのログインが終わりません。通信状態を確認して、もう一度お試しください。");
+    $("pw").value = ""; note("");
+  } catch(e){ note(e.message || errText(e), true); console.error(e); }
   btn.disabled = false;
 }
 $("loginBtn").onclick = login;
 $("pw").onkeydown = e => { if (e.key === "Enter") login(); };
 $("logoutBtn").onclick = () => signOut(auth);
 
-// 管理者のログインは、このタブを閉じたら消える(応募ページと共有しない)
-await setPersistence(auth, browserSessionPersistence);
 
 onAuthStateChanged(auth, async user => {
   $("loginBox").classList.toggle("hide", !!user);
@@ -162,7 +168,7 @@ const randomSlug = () => { const a = "abcdefghijkmnpqrstuvwxyz23456789", r = cry
 async function loadEvents(keep){
   showLoading($("evMsg"));
   try {
-    const s = await getDocs(collection(db, "events"));
+    const s = await withTimeout(getDocs(collection(db, "events")), 15000, "イベントの読み込みが終わりません。通信状態を確認して、ページを再読み込みしてください。");
     events = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
     const sel = $("evSel"); sel.replaceChildren();
     events.forEach(e => sel.append(el("option", { value: e.id, textContent: (e.title || e.id) + (e.status === "open" ? "" : "(終了)") })));
@@ -287,7 +293,7 @@ async function loadEntries(){
   $("listErr").textContent = "";
   showLoading($("list")); showLoading($("hist"));
   try {
-    const s = await getDocs(query(collection(db, "entries"), where("eventId", "==", cur)));
+    const s = await withTimeout(getDocs(query(collection(db, "entries"), where("eventId", "==", cur))), 15000, "応募者の読み込みが終わりません。通信状態を確認して、ページを再読み込みしてください。");
     entries = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (a.createdAt?.seconds||0) - (b.createdAt?.seconds||0));
     renderList(); drawWheel(); await syncFreeCount(); await loadHist();
   } catch(e){ $("listErr").textContent = errText(e); $("list").replaceChildren(); $("hist").replaceChildren(); console.error(e); }
