@@ -129,6 +129,7 @@ onAuthStateChanged(auth, async user => {
   $("adminArea").classList.toggle("hide", !user);
   if (!user) return;
   $("who").textContent = "管理者としてログイン中";
+  loadPushCount();
   await loadEvents();
 });
 
@@ -218,6 +219,7 @@ function openForm(ev){
   editingId = ev ? ev.id : null;
   $("evTitle").value = ev ? ev.title || "" : ""; $("evDesc").value = ev ? ev.description || "" : "";
   $("slugBox").classList.toggle("hide", !!ev);
+  $("evNotify").checked = false;
   $("saveEvBtn").textContent = ev ? "変更を保存" : "作成する";
   renderRich($("evDesc").value, $("evPrev"));
   $("evForm").classList.remove("hide"); say("evMsg", "");
@@ -244,6 +246,11 @@ $("saveEvBtn").onclick = async () => {
       }
       await setDoc(doc(db, "events", slug), { title, description, status: "open", createdAt: serverTimestamp() });
       $("evForm").classList.add("hide"); await loadEvents(slug); say("evMsg", "イベントを作成しました。上のリンクを配布してください。", "ok");
+      if ($("evNotify").checked) {
+        say("evMsg", "イベントを作成しました。通知を送っています…", "ok");
+        try { const t = await sendPush({ title: "新しいイベント", body: title, url: "/?link=" + encodeURIComponent(slug) }); say("evMsg", "イベントを作成して、通知を" + t.sent + "件送りました。", "ok"); }
+        catch(e){ say("evMsg", "イベントは作成しましたが、通知の送信に失敗しました: " + e.message, "err"); }
+      }
     }
   } catch(e){ say("evMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
   btn.disabled = false;
@@ -360,6 +367,45 @@ $("spinBtn").onclick = async () => {
     await loadHist();
   } catch(e){ msg.className = "msg err"; msg.textContent = "結果の保存に失敗しました(" + errText(e) + ")。この画面を閉じる前に当選者をメモしてください。"; console.error(e); }
   spinning = false; $("spinBtn").disabled = false;
+};
+
+// ── 通知(Web Push) ──
+async function pushApi(path, body){
+  if (!API_URL) throw new Error("API_URLが読み込めません");
+  const token = await auth.currentUser.getIdToken();
+  const r = await fetch(API_URL + path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ("サーバーエラー(" + r.status + ")"));
+  return d;
+}
+// 20件ずつ送る(続きがあれば繰り返す)
+async function sendPush(payload, onProgress){
+  let cursor = null; const tot = { sent: 0, failed: 0, removed: 0, errors: [] };
+  for (let i = 0; i < 500; i++) {
+    const d = await pushApi("/api/push/send", { ...payload, cursor });
+    tot.sent += d.sent; tot.failed += d.failed; tot.removed += d.removed; tot.errors.push(...(d.errors || []));
+    if (onProgress) onProgress(tot);
+    cursor = d.next; if (!cursor) break;
+  }
+  return tot;
+}
+async function loadPushCount(){
+  try { const d = await pushApi("/api/push/count"); $("pushCount").textContent = "通知の登録者:" + d.count + "人"; }
+  catch(e){ $("pushCount").textContent = "登録者数を取得できませんでした(" + e.message + ")"; }
+}
+$("pushSend").onclick = async () => {
+  const title = $("pushTitle").value.trim(), body = $("pushBody").value.trim();
+  if (!title) return say("pushMsg", "タイトルを入力してください。", "err");
+  if ($("pushLink").value === "event" && !cur) return say("pushMsg", "イベントがありません。「トップページ」を選んでください。", "err");
+  if (!confirm("通知の登録者全員に、この内容を送ります。よろしいですか?")) return;
+  const url = $("pushLink").value === "event" ? "/?link=" + encodeURIComponent(cur) : "/";
+  const btn = $("pushSend"); btn.disabled = true; say("pushMsg", "送信中…");
+  try {
+    const t = await sendPush({ title, body, url }, p => say("pushMsg", "送信中…(" + p.sent + "件 送信済み)"));
+    say("pushMsg", "送信 " + t.sent + "件 / 失敗 " + t.failed + "件 / 無効な登録を削除 " + t.removed + "件" + (t.errors.length ? "(失敗の理由: " + t.errors.join(", ") + ")" : ""), t.failed ? "err" : "ok");
+    loadPushCount();
+  } catch(e){ say("pushMsg", "送信に失敗しました: " + e.message, "err"); console.error(e); }
+  btn.disabled = false;
 };
 </script>
 </body>
