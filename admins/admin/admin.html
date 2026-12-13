@@ -50,19 +50,23 @@ canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 .pin{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;border-top:22px solid var(--text);z-index:2}
 .winner{text-align:center;font-size:24px;font-weight:900;color:var(--gold);min-height:36px;margin-top:10px;word-break:break-all}
 .sub-t{color:var(--sub);font-size:13px}
-/* 折りたたみ(タップで開閉) */
-details>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;user-select:none}
-details>summary::-webkit-details-marker{display:none}
-details>summary::before{content:"▸";color:var(--sub);font-size:13px;display:inline-block;transition:transform .15s;flex:none}
-details[open]>summary::before{transform:rotate(90deg)}
-details.box>summary{font-size:17px;font-weight:700;min-height:28px}
-details.box[open]>summary{margin-bottom:12px}
-details.sub{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
-details.sub:first-child{margin-top:0;border-top:0;padding-top:0}
-details.sub>summary{font-size:14px;font-weight:700;color:var(--sub)}
-details.sub[open]>summary{margin-bottom:8px}
-summary:focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:6px}
-.sum-note{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;color:var(--sub)}
+/* 上のバーとメニュー(左上の三本線) */
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;background:var(--bg);padding:max(10px,env(safe-area-inset-top)) 0 10px;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.hamb{width:44px;height:44px;flex:none;border-radius:12px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;padding:0;color:var(--text)}
+.hamb span{display:block;width:20px;height:2px;border-radius:2px;background:var(--text)}
+.tb-title{font-size:18px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer-back{position:fixed;inset:0;background:rgba(5,4,12,.6);z-index:30}
+.drawer{position:fixed;top:0;left:0;bottom:0;width:min(84vw,320px);background:var(--panel);border-right:1px solid var(--line);z-index:40;display:flex;flex-direction:column;padding:max(14px,env(safe-area-inset-top)) 0 max(14px,env(safe-area-inset-bottom));overflow-y:auto;transform:translateX(-102%);visibility:hidden;transition:transform .2s ease,visibility 0s .2s}
+.drawer.open{transform:none;visibility:visible;transition:transform .2s ease}
+.drawer-head{display:flex;align-items:center;gap:10px;padding:0 14px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.drawer-head img{width:30px;height:30px;flex:none}
+.drawer-head b{flex:1;font-size:15px}
+.drawer a{display:flex;align-items:center;gap:8px;padding:14px 16px;color:var(--text);text-decoration:none;font-weight:700;border-left:3px solid transparent}
+.drawer a.on{background:rgba(255,201,60,.1);border-left-color:var(--gold)}
+.drawer a:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.nav-note{margin-left:auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:500;color:var(--sub)}
+.drawer-foot{margin-top:auto;padding:12px 14px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;justify-content:space-between}
+@media (prefers-reduced-motion:reduce){.drawer,.drawer.open{transition:none}}
 .boot{padding:56px 16px;text-align:center;color:var(--sub);font-weight:700;min-height:40vh}
 .prev{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;margin-top:6px;min-height:36px}
 .linkbox{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;word-break:break-all;font-size:14px;margin:8px 0}
@@ -107,14 +111,37 @@ const el = (tag, props, ...kids) => { const e = document.createElement(tag); Obj
 const errText = e => (e && e.code === "permission-denied") ? "権限がありません。ログインし直すか、Firestoreルールが最新(イベント対応版)か確認してください。" : "エラー: " + ((e && (e.code || e.message)) || "不明");
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
-// 折りたたみの開閉を、端末に覚えておく
-const folds = [...document.querySelectorAll("details[id]")];
-folds.forEach(d => {
-  try { const v = localStorage.getItem("rl:adm:" + d.id); if (v !== null) d.open = v === "1"; } catch(e){}
-  d.addEventListener("toggle", () => { try { localStorage.setItem("rl:adm:" + d.id, d.open ? "1" : "0"); } catch(e){} });
-});
-$("openAll").onclick = () => folds.forEach(d => d.open = true);
-$("closeAll").onclick = () => folds.forEach(d => d.open = false);
+// ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
+const VIEWS = { events: "イベントの選択・作成", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", push: "お知らせ通知" };
+const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
+const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
+drawer.inert = true;
+function openMenu(){
+  drawer.inert = false; drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false");
+  drawerBack.classList.remove("hide"); menuBtn.setAttribute("aria-expanded", "true"); document.body.style.overflow = "hidden";
+  (drawer.querySelector("a.on") || drawer.querySelector("a")).focus();
+}
+function closeMenu(){
+  if (!drawer.classList.contains("open")) return;
+  drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); drawer.inert = true;
+  drawerBack.classList.add("hide"); menuBtn.setAttribute("aria-expanded", "false"); document.body.style.overflow = "";
+  menuBtn.focus();
+}
+function showView(name){
+  if (!VIEWS[name]) name = "events";
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("hide", v.id !== "view-" + name));
+  drawer.querySelectorAll("a[data-view]").forEach(a => { const on = a.dataset.view === name; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  $("viewTitle").textContent = VIEWS[name];
+  $("evBar").classList.toggle("hide", !NEEDS_EVENT.has(name));
+  try { localStorage.setItem("rl:adm:view", name); } catch(e){}
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  closeMenu(); window.scrollTo(0, 0);
+}
+menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
+drawerBack.onclick = closeMenu; $("menuClose").onclick = closeMenu;
+drawer.querySelectorAll("a[data-view]").forEach(a => a.addEventListener("click", closeMenu));
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+window.addEventListener("hashchange", () => { if (!$("adminArea").classList.contains("hide")) showView(location.hash.slice(1)); });
 
 // WorkerのURL。Renderの環境変数 API_URL から、ビルド時に config.js として作られる
 const API_URL = (window.API_URL || "").replace(/\/+$/, "");
@@ -154,9 +181,12 @@ $("logoutBtn").onclick = () => signOut(auth);
 
 onAuthStateChanged(auth, async user => {
   $("loginBox").classList.toggle("hide", !!user);
+  $("brand").classList.toggle("hide", !!user);
   $("adminArea").classList.toggle("hide", !user);
-  if (!user) return;
+  if (!user) { closeMenu(); return; }
   $("who").textContent = "管理者としてログイン中";
+  let last = ""; try { last = localStorage.getItem("rl:adm:view") || ""; } catch(e){}
+  showView(location.hash.slice(1) || last || "events");
   loadPushCount();
   await loadEvents();
 });
@@ -180,9 +210,10 @@ async function loadEvents(keep){
 
 async function showEvent(){
   const ev = events.find(e => e.id === cur);
-  $("evInfo").classList.toggle("hide", !ev);
-  $("evArea").classList.toggle("hide", !ev);
-  if (!ev) { $("evSum").textContent = ""; say("evMsg", "イベントがありません。「+ 新しいイベント」から作成してください。"); entries = []; return; }
+  ["evInfo", "limitBody", "rouletteBody", "entriesBody", "histBody"].forEach(id => $(id).classList.toggle("hide", !ev));
+  document.querySelectorAll(".noev").forEach(e => e.classList.toggle("hide", !!ev));
+  $("editEvBtn").classList.toggle("hide", !ev);
+  if (!ev) { $("evSum").textContent = ""; $("linkSum").textContent = ""; $("limSum").textContent = ""; $("histSum").textContent = ""; $("count").textContent = "0"; say("evMsg", "イベントがありません。「+ 新しいイベント」から作成してください。"); entries = []; return; }
   say("evMsg", "");
   $("evLink").textContent = evUrl(ev.id);
   $("evSum").textContent = ev.title || ev.id;
@@ -253,7 +284,7 @@ function openForm(ev){
   $("evNotify").checked = false;
   $("saveEvBtn").textContent = ev ? "変更を保存" : "作成する";
   renderRich($("evDesc").value, $("evPrev"));
-  $("sec-ev").open = true;
+  showView("events");
   $("evForm").classList.remove("hide"); say("evMsg", "");
 }
 $("newEvBtn").onclick = () => openForm(null);
