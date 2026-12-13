@@ -96,7 +96,7 @@ export function buildPublic(){
 
 export function buildAdmin(){
   mount(`
-<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter 管理画面</h1><div class="kana">ルーレッター</div></div></header>
+<header class="brand" id="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter 管理画面</h1><div class="kana">ルーレッター</div></div></header>
 
 <section class="box" id="loginBox">
 <p style="margin:0 0 10px">管理者パスワードを入力してください。</p>
@@ -105,29 +105,32 @@ export function buildAdmin(){
 </section>
 
 <div id="adminArea" class="hide">
-<div class="row sp" style="margin-bottom:10px"><span class="sub-t" id="who"></span>
-<span class="row" style="gap:6px"><button class="sub" id="openAll">すべて開く</button><button class="sub" id="closeAll">すべて閉じる</button><button class="sub" id="logoutBtn">ログアウト</button></span></div>
+<header class="topbar">
+<button class="hamb" id="menuBtn" aria-label="メニューを開く" aria-expanded="false" aria-controls="drawer"><span></span><span></span><span></span></button>
+<div class="tb-title" id="viewTitle"></div>
+</header>
 
-<section class="box" id="evBar">
-<div class="row"><select id="evSel" style="flex:1;min-width:0"></select><button class="sub" id="newEvBtn">+ 新しいイベント</button></div>
+<div id="drawerBack" class="drawer-back hide"></div>
+<nav class="drawer" id="drawer" aria-label="管理メニュー" aria-hidden="true">
+<div class="drawer-head"><img src="/favicon.svg" alt=""><b>Rouletter 管理画面</b><button class="sub" id="menuClose" aria-label="メニューを閉じる">✕</button></div>
+<a href="#events" data-view="events">イベントの選択・作成<span class="nav-note" id="evSum"></span></a>
+<a href="#link" data-view="link">リンクと開催状態<span class="nav-note" id="linkSum"></span></a>
+<a href="#limit" data-view="limit">無料の参加人数<span class="nav-note" id="limSum"></span></a>
+<a href="#roulette" data-view="roulette">ルーレット抽選</a>
+<a href="#entries" data-view="entries">応募者<span class="nav-note"><span id="count">0</span>人</span></a>
+<a href="#history" data-view="history">当選履歴<span class="nav-note" id="histSum"></span></a>
+<a href="#push" data-view="push">お知らせ通知<span class="nav-note" id="pushSum"></span></a>
+<div class="drawer-foot"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
+</nav>
+
+<div class="box" id="evBar">
+<div class="sub-t" style="margin-bottom:6px">対象のイベント</div>
+<select id="evSel" style="width:100%"></select>
 <div class="msg" id="evMsg"></div>
-</section>
-
-<details class="box" id="sec-ev" open>
-<summary><span class="ttl">イベントの設定</span><span class="sum-note" id="evSum"></span></summary>
-<div id="evInfo" class="hide">
-<details class="sub" id="sub-link" open>
-<summary>リンクと開催状態<span class="sum-note" id="linkSum"></span></summary>
-<div class="linkbox" id="evLink"></div>
-<div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="editEvBtn">タイトル・説明文を編集</button><button class="sub" id="toggleEvBtn"></button></div>
-</details>
-<details class="sub" id="sub-limit">
-<summary>無料の参加人数<span class="sum-note" id="limSum"></span></summary>
-<div class="row"><select id="limMode"><option value="unlimited">無制限</option><option value="limit">制限</option></select>
-<input type="text" id="limNum" class="hide" inputmode="numeric" enterkeyhint="done" placeholder="人数を入力してEnter" style="width:190px"></div>
-<div class="sub-t" id="limInfo" style="margin-top:4px"></div>
-</details>
 </div>
+
+<section class="box view hide" id="view-events">
+<div class="row"><button class="sub" id="newEvBtn">+ 新しいイベント</button><button class="sub hide" id="editEvBtn">選んだイベントのタイトル・説明文を編集</button></div>
 <div id="evForm" class="hide" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
 <label class="sub-t" for="evTitle">タイトル</label>
 <input type="text" id="evTitle" maxlength="60">
@@ -144,22 +147,27 @@ export function buildAdmin(){
 </div>
 <div class="row" style="margin-top:12px"><button id="saveEvBtn">作成する</button><button class="sub" id="cancelEvBtn">キャンセル</button></div>
 </div>
-</details>
+</section>
 
-<details class="box" id="sec-push">
-<summary><span class="ttl">お知らせ通知</span><span class="sum-note" id="pushSum"></span></summary>
-<div class="sub-t" id="pushCount" style="margin-bottom:8px">登録者数を確認中…</div>
-<input type="text" id="pushTitle" maxlength="60" placeholder="タイトル(60文字まで)">
-<textarea id="pushBody" maxlength="200" placeholder="本文(200文字まで)" style="min-height:80px;margin-top:8px"></textarea>
-<div class="row" style="margin-top:8px"><span class="sub-t">タップしたときに開くページ:</span>
-<select id="pushLink"><option value="top">トップページ</option><option value="event">選択中のイベント</option></select></div>
-<div class="row" style="margin-top:10px"><button id="pushSend">通知を送る</button></div>
-<div class="msg" id="pushMsg"></div>
-</details>
+<section class="box view hide" id="view-link">
+<div id="evInfo" class="hide">
+<div class="linkbox" id="evLink"></div>
+<div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="toggleEvBtn"></button></div>
+</div>
+<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+</section>
 
-<div id="evArea" class="hide">
-<details class="box" id="sec-roulette" open>
-<summary><span class="ttl">ルーレット抽選</span></summary>
+<section class="box view hide" id="view-limit">
+<div id="limitBody" class="hide">
+<div class="row"><select id="limMode"><option value="unlimited">無制限</option><option value="limit">制限</option></select>
+<input type="text" id="limNum" class="hide" inputmode="numeric" enterkeyhint="done" placeholder="人数を入力してEnter" style="width:190px"></div>
+<div class="sub-t" id="limInfo" style="margin-top:4px"></div>
+</div>
+<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+</section>
+
+<section class="box view hide" id="view-roulette">
+<div id="rouletteBody" class="hide">
 <div class="row" style="margin-bottom:10px">
 <label>無料の口数 <input type="number" id="wFree" value="1" min="0" step="1"></label>
 <label>有料の口数 <input type="number" id="wPaid" value="1" min="0" step="1"></label>
@@ -170,19 +178,32 @@ export function buildAdmin(){
 <div class="row" style="justify-content:center;margin-top:10px"><button id="spinBtn">ルーレットを回す</button></div>
 <div class="msg" id="spinMsg"></div>
 <div class="sub-t" style="margin-top:6px">当選者を除いて回したいときは、応募者一覧でその人の区分を「除外」にしてください。</div>
-</details>
+</div>
+<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+</section>
 
-<details class="box" id="sec-entries">
-<summary><span class="ttl">応募者(<span id="count">0</span>人)</span></summary>
+<section class="box view hide" id="view-entries">
+<div id="entriesBody" class="hide">
 <div id="list"></div>
 <div class="msg err" id="listErr"></div>
-</details>
-
-<details class="box" id="sec-hist">
-<summary><span class="ttl">当選履歴</span><span class="sum-note" id="histSum"></span></summary>
-<div id="hist"></div>
-</details>
 </div>
+<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+</section>
+
+<section class="box view hide" id="view-history">
+<div id="histBody" class="hide"><div id="hist"></div></div>
+<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+</section>
+
+<section class="box view hide" id="view-push">
+<div class="sub-t" id="pushCount" style="margin-bottom:8px">登録者数を確認中…</div>
+<input type="text" id="pushTitle" maxlength="60" placeholder="タイトル(60文字まで)">
+<textarea id="pushBody" maxlength="200" placeholder="本文(200文字まで)" style="min-height:80px;margin-top:8px"></textarea>
+<div class="row" style="margin-top:8px"><span class="sub-t">タップしたときに開くページ:</span>
+<select id="pushLink"><option value="top">トップページ</option><option value="event">選択中のイベント</option></select></div>
+<div class="row" style="margin-top:10px"><button id="pushSend">通知を送る</button></div>
+<div class="msg" id="pushMsg"></div>
+</section>
 </div>
 `);
 }
