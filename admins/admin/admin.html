@@ -37,7 +37,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 select,input,textarea{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:16px}
 textarea{width:100%;min-height:130px}
 input[type=number]{width:64px}
-input[type=text]{width:100%}
+input[type=text],input[type=search]{width:100%}
+.searchbox input[type=search]{-webkit-appearance:none;appearance:none}
 .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sp{justify-content:space-between}
 .msg{margin-top:8px;font-weight:700}.err{color:var(--err)}.ok{color:var(--mint)}
@@ -67,10 +68,31 @@ canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 .nav-note{margin-left:auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:500;color:var(--sub)}
 .drawer-foot{margin-top:auto;padding:12px 14px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;justify-content:space-between}
 .ibtn{display:inline-flex;align-items:center;gap:6px}
+/* 口数の行 */
+.tickets{margin-bottom:12px}
+.trow{display:flex;align-items:center;gap:8px;padding:6px 0}
+.trow .tname{font-weight:700;width:2.6em;flex:none}
+.trow .tcnt{min-width:3.2em;color:var(--sub);flex:none}
+.trow .tx{color:var(--sub);flex:none}
+.trow input[type=number]{width:64px;flex:none}
+.trow .ttot{margin-left:auto;font-size:18px;color:var(--gold);white-space:nowrap}
+/* チェックボックス(サイトの色に合わせた丸角の四角。タップしやすい大きさ) */
+.chk{position:relative;display:flex;align-items:center;gap:10px;margin-top:10px;min-height:36px;cursor:pointer;font-weight:700;user-select:none;-webkit-tap-highlight-color:transparent}
+.chk input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.chk .box{flex:none;width:26px;height:26px;border-radius:8px;border:2px solid #4b4466;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;transition:background .12s,border-color .12s}
+.chk .box::after{content:"";width:7px;height:13px;border:solid #241a00;border-width:0 3px 3px 0;transform:rotate(45deg) scale(0);margin-top:-3px;transition:transform .12s}
+.chk:hover .box{border-color:var(--sub)}
+.chk input:checked+.box{background:var(--gold);border-color:var(--gold)}
+.chk input:checked+.box::after{transform:rotate(45deg) scale(1)}
+.chk input:focus-visible+.box{outline:2px solid var(--gold);outline-offset:3px}
+.chk input:disabled+.box{opacity:.45}
+@media (prefers-reduced-motion:reduce){.chk .box,.chk .box::after{transition:none}}
 .danger{color:#ff9aa6;border-color:#5a3340}
 /* イベント一覧のパネル */
-.sheet{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,640px);max-height:85vh;max-height:85dvh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;z-index:50;padding:16px 14px max(16px,env(safe-area-inset-bottom))}
-.sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:17px}
+/* イベント一覧のパネル: 画面いっぱいの不透明なページ(キーボードが出ても、後ろが透けない) */
+.sheet{position:fixed;inset:0;z-index:50;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:max(14px,env(safe-area-inset-top)) 14px calc(env(safe-area-inset-bottom) + 45vh)}
+.sheet-in{max-width:640px;margin:0 auto}
+.sheet-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;background:var(--bg);padding:6px 0 10px;margin-bottom:4px;font-size:18px;border-bottom:1px solid var(--line)}
 .erow{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .einfo{flex:1 1 150px;min-width:0}
 .etitle{font-weight:700;word-break:break-all}
@@ -317,14 +339,6 @@ async function addEvent(name, notify, msgId){
   try { const t = await sendPush({ title: "新しいイベント", body: name, url: "/?link=" + encodeURIComponent(slug) }); say(msgId, "追加して、通知を" + t.sent + "件送りました。", "ok"); }
   catch(e){ say(msgId, "追加しましたが、通知の送信に失敗しました: " + e.message, "err"); }
 }
-$("addBtn").onclick = async () => {
-  const btn = $("addBtn"); btn.disabled = true; say("addMsg", "");
-  try { await addEvent($("addName").value, $("addNotify").checked, "addMsg"); $("addName").value = ""; $("addNotify").checked = false; }
-  catch(e){ say("addMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
-  btn.disabled = false;
-};
-$("addName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("addBtn").click(); } };
-
 function iconBtn(kind, label, cls){
   const b = el("button", { className: cls || "sub ibtn" }); b.innerHTML = ICONS[kind] + "<span>" + label + "</span>";   // アイコンは固定の絵(入力した文字は入れない)
   return b;
@@ -400,10 +414,10 @@ $("evEditBtn").onclick = openPanel;
 $("evPanelClose").onclick = closePanel; sheetBack.onclick = closePanel;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
 $("evPanelAddBtn").onclick = () => { $("evPanelAddForm").classList.remove("hide"); $("evPanelName").focus(); };
-$("evPanelAddCancel").onclick = () => { $("evPanelAddForm").classList.add("hide"); $("evPanelName").value = ""; };
+$("evPanelAddCancel").onclick = () => { $("evPanelAddForm").classList.add("hide"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; };
 const panelAdd = async () => {
   const btn = $("evPanelAddOk"); btn.disabled = true;
-  try { await addEvent($("evPanelName").value, false, "evPanelMsg"); $("evPanelName").value = ""; $("evPanelAddForm").classList.add("hide"); renderPanel(); }
+  try { await addEvent($("evPanelName").value, $("evPanelNotify").checked, "evPanelMsg"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; $("evPanelAddForm").classList.add("hide"); renderPanel(); }
   catch(e){ say("evPanelMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
   btn.disabled = false;
 };
@@ -420,16 +434,30 @@ async function loadEntries(){
     renderList(); drawWheel(); await syncFreeCount(); await loadHist();
   } catch(e){ $("listErr").textContent = errText(e); $("list").replaceChildren(); $("hist").replaceChildren(); console.error(e); }
 }
+$("entSearch").oninput = renderList;
+
 async function loadHist(){
   const h = await getDocs(query(collection(db, "winners"), where("eventId", "==", cur)));
   renderHist(h.docs.map(d => d.data()).sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0)));
 }
 
+// 応募者の検索: ふつうは「名前」を探す。「@」から始めると「TikTokのID」を探す(メールアドレスの連絡先は対象外)
+const norm = t => String(t || "").normalize("NFKC").toLowerCase().trim();   // 全角・半角、大文字・小文字の違いは気にしない
+const isMail = c => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c || "");
+function matchEntry(en, raw){
+  const q = norm(raw); if (!q) return true;
+  if (q.startsWith("@")) return !isMail(en.contact) && norm(en.contact).replace(/^@/, "").includes(q.slice(1).trim());
+  return norm(en.name).includes(q);
+}
 function renderList(){
   $("count").textContent = entries.length;
+  const q = $("entSearch").value, tiktok = norm(q).startsWith("@");
+  const rows = entries.filter(en => matchEntry(en, q));
+  $("entSearchInfo").textContent = norm(q) ? (tiktok ? "TikTokのIDで検索:" : "名前で検索:") + rows.length + "人が一致(全" + entries.length + "人)" : "";
   const box = $("list"); box.replaceChildren();
   if (!entries.length) box.append(el("div", {className:"sub-t", textContent:"まだ応募はありません。"}));
-  entries.forEach(en => {
+  else if (!rows.length) box.append(el("div", {className:"sub-t", textContent:"一致する応募者はいません。"}));
+  rows.forEach(en => {
     const sel = el("select", {}, el("option",{value:"free",textContent:"無料"}), el("option",{value:"paid",textContent:"有料"}), el("option",{value:"out",textContent:"除外"}));
     sel.value = en.type;
     sel.onchange = async () => {
@@ -468,7 +496,16 @@ function segments(){
   let a = 0;
   return list.map(e => { const w = weight(e) / total * Math.PI * 2; const seg = { e, a0: a, a1: a + w }; a += w; return seg; });
 }
+// 口数の表示: 応募した人数 × 1人あたりの口数 = 合計の口数(応募がなければ 0口)
+function updateTickets(){
+  const n = t => entries.filter(e => e.type === t).length, nf = n("free"), np = n("paid"), no = n("out");
+  const wf = Math.max(0, +$("wFree").value || 0), wp = Math.max(0, +$("wPaid").value || 0);
+  $("cntFree").textContent = nf + "人"; $("cntPaid").textContent = np + "人";
+  $("totFree").textContent = nf * wf + "口"; $("totPaid").textContent = np * wp + "口";
+  $("totAll").textContent = "合計 " + (nf * wf + np * wp) + "口" + (no ? "(除外 " + no + "人)" : "");
+}
 function drawWheel(){
+  updateTickets();
   const R = cv.width/2, segs = segments();
   ctx.clearRect(0,0,cv.width,cv.height);
   ctx.save(); ctx.translate(R,R); ctx.rotate(rot);
