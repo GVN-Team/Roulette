@@ -66,6 +66,20 @@ canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
 .drawer a:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 .nav-note{margin-left:auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:500;color:var(--sub)}
 .drawer-foot{margin-top:auto;padding:12px 14px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;justify-content:space-between}
+.ibtn{display:inline-flex;align-items:center;gap:6px}
+.danger{color:#ff9aa6;border-color:#5a3340}
+/* イベント一覧のパネル */
+.sheet{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,640px);max-height:85vh;max-height:85dvh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;z-index:50;padding:16px 14px max(16px,env(safe-area-inset-bottom))}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:17px}
+.erow{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.einfo{flex:1 1 150px;min-width:0}
+.etitle{font-weight:700;word-break:break-all}
+.elink{color:var(--sub);font-size:12px;word-break:break-all}
+.eact{display:flex;gap:6px;flex:none}
+.eedit{display:flex;flex-direction:column;gap:6px;flex:1 1 100%}
+.eedit label{font-size:12px;color:var(--sub)}
+.linkrow{display:flex;align-items:center;gap:6px}
+.linkrow span{color:var(--sub);font-size:14px;flex:none}
 @media (prefers-reduced-motion:reduce){.drawer,.drawer.open{transition:none}}
 .boot{padding:56px 16px;text-align:center;color:var(--sub);font-weight:700;min-height:40vh}
 .prev{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;margin-top:6px;min-height:36px}
@@ -87,9 +101,9 @@ var h=setInterval(function(){if(!t.isConnected)return clearInterval(h);i=(i+1)%4
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { initializeAuth, browserSessionPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { initializeFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { initializeFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, writeBatch, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich, contactEl } from "/rich.js";
-import { buildAdmin, showLoading } from "/layout.js";
+import { buildAdmin, showLoading, ICONS } from "/layout.js";
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
 
@@ -112,7 +126,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベントの選択・作成", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -146,7 +160,8 @@ window.addEventListener("hashchange", () => { if (!$("adminArea").classList.cont
 // WorkerのURL。Renderの環境変数 API_URL から、ビルド時に config.js として作られる
 const API_URL = (window.API_URL || "").replace(/\/+$/, "");
 
-let events = [], cur = null, editingId = null, entries = [];
+let events = [], cur = null, entries = [];
+let descDirty = false, descFor = null;
 let rot = 0, spinning = false;
 
 // ── ログイン ──
@@ -192,7 +207,8 @@ onAuthStateChanged(auth, async user => {
 });
 
 // ── イベント ──
-const evUrl = id => location.origin + "/?link=" + encodeURIComponent(id);
+const linkOf = e => e.slug || e.id;   // URLの ?link=○○ の文字(リンクを変えたイベントは slug、昔のイベントは ID)
+const evUrl = e => location.origin + "/?link=" + encodeURIComponent(linkOf(e));
 const randomSlug = () => { const a = "abcdefghijkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint8Array(10)); return Array.from(r, x => a[x % a.length]).join(""); };
 
 async function loadEvents(keep){
@@ -210,13 +226,15 @@ async function loadEvents(keep){
 
 async function showEvent(){
   const ev = events.find(e => e.id === cur);
-  ["evInfo", "limitBody", "rouletteBody", "entriesBody", "histBody"].forEach(id => $(id).classList.toggle("hide", !ev));
+  ["evInfo", "limitBody", "rouletteBody", "entriesBody", "histBody", "descBody"].forEach(id => $(id).classList.toggle("hide", !ev));
   document.querySelectorAll(".noev").forEach(e => e.classList.toggle("hide", !!ev));
-  $("editEvBtn").classList.toggle("hide", !ev);
-  if (!ev) { $("evSum").textContent = ""; $("linkSum").textContent = ""; $("limSum").textContent = ""; $("histSum").textContent = ""; $("count").textContent = "0"; say("evMsg", "イベントがありません。「+ 新しいイベント」から作成してください。"); entries = []; return; }
+  if (!ev) { $("evSum").textContent = ""; $("linkSum").textContent = ""; $("limSum").textContent = ""; $("histSum").textContent = ""; $("count").textContent = "0"; say("evMsg", "イベントがありません。「イベント設定」から追加してください。"); entries = []; return; }
   say("evMsg", "");
-  $("evLink").textContent = evUrl(ev.id);
+  $("evLink").textContent = evUrl(ev);
   $("evSum").textContent = ev.title || ev.id;
+  // 説明文の欄(書きかけを消さないよう、イベントが変わったときだけ入れ替える)
+  $("descFor").textContent = ev.title || ev.id;
+  if (!descDirty || descFor !== ev.id) { $("evDesc").value = ev.description || ""; renderRich($("evDesc").value, $("evPrev")); descDirty = false; descFor = ev.id; $("descMsg").textContent = ""; }
   $("linkSum").textContent = ev.status === "open" ? "開催中" : "終了";
   $("toggleEvBtn").textContent = ev.status === "open" ? "応募を終了する" : "応募を再開する";
   $("winner").textContent = ""; $("winnerLink").replaceChildren();
@@ -273,51 +291,124 @@ $("toggleEvBtn").onclick = async () => {
   catch(e){ say("evMsg", errText(e), "err"); }
 };
 
-// 作成・編集フォーム
-const lt = () => document.querySelector('input[name="lt"]:checked').value;
-document.querySelectorAll('input[name="lt"]').forEach(r => r.onchange = () => $("evSlug").classList.toggle("hide", lt() !== "custom"));
-$("evDesc").oninput = () => renderRich($("evDesc").value, $("evPrev"));
-function openForm(ev){
-  editingId = ev ? ev.id : null;
-  $("evTitle").value = ev ? ev.title || "" : ""; $("evDesc").value = ev ? ev.description || "" : "";
-  $("slugBox").classList.toggle("hide", !!ev);
-  $("evNotify").checked = false;
-  $("saveEvBtn").textContent = ev ? "変更を保存" : "作成する";
-  renderRich($("evDesc").value, $("evPrev"));
-  showView("events");
-  $("evForm").classList.remove("hide"); say("evMsg", "");
-}
-$("newEvBtn").onclick = () => openForm(null);
-$("editEvBtn").onclick = () => openForm(events.find(e => e.id === cur));
-$("cancelEvBtn").onclick = () => $("evForm").classList.add("hide");
-$("saveEvBtn").onclick = async () => {
-  const title = $("evTitle").value.trim(), description = $("evDesc").value;
-  if (!title) return say("evMsg", "タイトルを入力してください。", "err");
-  const btn = $("saveEvBtn"); btn.disabled = true;
-  try {
-    if (editingId) {
-      await updateDoc(doc(db, "events", editingId), { title, description });
-      $("evForm").classList.add("hide"); await loadEvents(editingId); say("evMsg", "変更を保存しました。", "ok");
-    } else {
-      let slug;
-      if (lt() === "custom") {
-        slug = $("evSlug").value.trim();
-        if (!/^[A-Za-z0-9_-]{2,40}$/.test(slug) || slug.includes("__")) throw new Error("指定リンクは、英数字と - _ のみ(2〜40文字、__ は不可)で入力してください。");
-        if ((await getDoc(doc(db, "events", slug))).exists()) throw new Error("その指定リンクはすでに使われています。別の文字にしてください。");
-      } else {
-        do { slug = randomSlug(); } while ((await getDoc(doc(db, "events", slug))).exists());
-      }
-      await setDoc(doc(db, "events", slug), { title, description, status: "open", createdAt: serverTimestamp() });
-      $("evForm").classList.add("hide"); await loadEvents(slug); say("evMsg", "イベントを作成しました。上のリンクを配布してください。", "ok");
-      if ($("evNotify").checked) {
-        say("evMsg", "イベントを作成しました。通知を送っています…", "ok");
-        try { const t = await sendPush({ title: "新しいイベント", body: title, url: "/?link=" + encodeURIComponent(slug) }); say("evMsg", "イベントを作成して、通知を" + t.sent + "件送りました。", "ok"); }
-        catch(e){ say("evMsg", "イベントは作成しましたが、通知の送信に失敗しました: " + e.message, "err"); }
-      }
-    }
-  } catch(e){ say("evMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
+// ── 説明文の編集(イベント設定の画面) ──
+$("evDesc").oninput = () => { descDirty = true; renderRich($("evDesc").value, $("evPrev")); };
+$("descSaveBtn").onclick = async () => {
+  const ev = events.find(e => e.id === cur); if (!ev) return;
+  const btn = $("descSaveBtn"); btn.disabled = true;
+  try { const d = $("evDesc").value; await updateDoc(doc(db, "events", ev.id), { description: d }); ev.description = d; descDirty = false; say("descMsg", "保存しました", "ok"); }
+  catch(e){ say("descMsg", errText(e), "err"); console.error(e); }
   btn.disabled = false;
 };
+
+// ── イベントの追加・名前とリンクの変更・削除 ──
+const validSlug = t => /^[A-Za-z0-9_-]{2,40}$/.test(t) && !t.includes("__");
+const slugTaken = (slug, exceptId) => events.some(e => e.id !== exceptId && (e.id === slug || linkOf(e) === slug));   // 他のイベントのID・リンクと重ならないか
+
+async function addEvent(name, notify, msgId){
+  name = name.trim();
+  if (!name) throw new Error("イベント名を入力してください。");
+  if (name.length > 60) throw new Error("イベント名は60文字以内にしてください。");
+  let slug; do { slug = randomSlug(); } while (slugTaken(slug, null));
+  await setDoc(doc(db, "events", slug), { title: name, description: "", slug, status: "open", createdAt: serverTimestamp() });
+  await loadEvents(slug);
+  if (!notify) return say(msgId, "追加しました。", "ok");
+  say(msgId, "追加しました。通知を送っています…", "ok");
+  try { const t = await sendPush({ title: "新しいイベント", body: name, url: "/?link=" + encodeURIComponent(slug) }); say(msgId, "追加して、通知を" + t.sent + "件送りました。", "ok"); }
+  catch(e){ say(msgId, "追加しましたが、通知の送信に失敗しました: " + e.message, "err"); }
+}
+$("addBtn").onclick = async () => {
+  const btn = $("addBtn"); btn.disabled = true; say("addMsg", "");
+  try { await addEvent($("addName").value, $("addNotify").checked, "addMsg"); $("addName").value = ""; $("addNotify").checked = false; }
+  catch(e){ say("addMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
+  btn.disabled = false;
+};
+$("addName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("addBtn").click(); } };
+
+function iconBtn(kind, label, cls){
+  const b = el("button", { className: cls || "sub ibtn" }); b.innerHTML = ICONS[kind] + "<span>" + label + "</span>";   // アイコンは固定の絵(入力した文字は入れない)
+  return b;
+}
+
+// 一覧の1行(「編集」「削除」のボタンつき。編集を押すと、名前とリンクを変えられる)
+function eventRow(e){
+  const row = el("div", { className: "erow" });
+  const editBtn = iconBtn("edit", "編集"), delBtn = iconBtn("trash", "削除", "sub ibtn danger");
+  const show = () => row.replaceChildren(
+    el("div", { className: "einfo" }, el("div", { className: "etitle", textContent: (e.title || e.id) + (e.status === "open" ? "" : "(終了)") }), el("div", { className: "elink", textContent: "link=" + linkOf(e) })),
+    el("div", { className: "eact" }, editBtn, delBtn));
+  editBtn.onclick = () => {
+    const name = el("input", { type: "text", maxLength: 60, value: e.title || "" }), slug = el("input", { type: "text", maxLength: 40, value: linkOf(e) });
+    const ok = el("button", { textContent: "保存" }), cancel = el("button", { className: "sub", textContent: "キャンセル" }), err = el("div", { className: "msg err" });
+    const save = async () => {
+      const t = name.value.trim(), sl = slug.value.trim(), changed = sl !== linkOf(e);
+      if (!t) return void (err.textContent = "イベント名を入力してください。");
+      if (!validSlug(sl)) return void (err.textContent = "リンクは、英数字と - _ のみ(2〜40文字、__ は不可)で入力してください。");
+      if (changed && slugTaken(sl, e.id)) return void (err.textContent = "そのリンクはすでに使われています。別の文字にしてください。");
+      if (changed && !confirm("リンクを変えると、これまで配ったリンク(link=" + linkOf(e) + ")は開けなくなります。変更しますか?")) return;
+      ok.disabled = true; err.textContent = "";
+      try { await updateDoc(doc(db, "events", e.id), { title: t, slug: sl }); await loadEvents(cur); renderPanel(); say("evPanelMsg", "変更を保存しました。", "ok"); }
+      catch(x){ err.textContent = errText(x); ok.disabled = false; console.error(x); }
+    };
+    ok.onclick = save; cancel.onclick = show; name.onkeydown = slug.onkeydown = k => { if (k.key === "Enter") save(); };
+    row.replaceChildren(el("div", { className: "eedit" },
+      el("label", { textContent: "イベント名" }), name,
+      el("label", { textContent: "リンク(link= の右の文字)" }), el("div", { className: "linkrow" }, el("span", { textContent: "link=" }), slug),
+      el("div", { className: "sub-t", textContent: "リンクを変えると、これまで配ったリンクは使えなくなります。" }),
+      el("div", { className: "row" }, ok, cancel), err));
+    name.focus();
+  };
+  delBtn.onclick = () => deleteEvent(e);
+  show();
+  return row;
+}
+
+async function deleteEvent(e){
+  say("evPanelMsg", "");
+  let n = 0;
+  try { n = (await getDocs(query(collection(db, "entries"), where("eventId", "==", e.id)))).size; }
+  catch(x){ return say("evPanelMsg", errText(x), "err"); }
+  if (!confirm("「" + (e.title || e.id) + "」を削除しますか?\n応募者 " + n + "人と、当選履歴も一緒に消えます。元に戻せません。")) return;
+  say("evPanelMsg", "削除しています…");
+  try {
+    for (const c of ["entries", "winners"]) {
+      const snap = await getDocs(query(collection(db, c), where("eventId", "==", e.id)));
+      for (let i = 0; i < snap.docs.length; i += 400) { const b = writeBatch(db); snap.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+    }
+    await deleteDoc(doc(db, "events", e.id));
+    if (cur === e.id) cur = null;
+    await loadEvents(); renderPanel(); say("evPanelMsg", "削除しました。", "ok");
+  } catch(x){ say("evPanelMsg", errText(x), "err"); console.error(x); }
+}
+
+// イベント一覧のパネル(選択欄の横の「編集」で開く)
+const panel = $("evPanel"), sheetBack = $("sheetBack");
+function renderPanel(){
+  const box = $("evPanelList"); box.replaceChildren();
+  if (!events.length) box.append(el("div", { className: "sub-t", textContent: "イベントはまだありません。下の「+ 追加」から作れます。" }));
+  events.forEach(e => box.append(eventRow(e)));
+}
+function openPanel(){
+  renderPanel(); say("evPanelMsg", ""); $("evPanelAddForm").classList.add("hide");
+  panel.classList.remove("hide"); sheetBack.classList.remove("hide"); document.body.style.overflow = "hidden"; $("evPanelClose").focus();
+}
+function closePanel(){
+  if (panel.classList.contains("hide")) return;
+  panel.classList.add("hide"); sheetBack.classList.add("hide"); document.body.style.overflow = ""; $("evEditBtn").focus();
+}
+$("evEditBtn").onclick = openPanel;
+$("evPanelClose").onclick = closePanel; sheetBack.onclick = closePanel;
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
+$("evPanelAddBtn").onclick = () => { $("evPanelAddForm").classList.remove("hide"); $("evPanelName").focus(); };
+$("evPanelAddCancel").onclick = () => { $("evPanelAddForm").classList.add("hide"); $("evPanelName").value = ""; };
+const panelAdd = async () => {
+  const btn = $("evPanelAddOk"); btn.disabled = true;
+  try { await addEvent($("evPanelName").value, false, "evPanelMsg"); $("evPanelName").value = ""; $("evPanelAddForm").classList.add("hide"); renderPanel(); }
+  catch(e){ say("evPanelMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
+  btn.disabled = false;
+};
+$("evPanelAddOk").onclick = panelAdd;
+$("evPanelName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); panelAdd(); } };
 
 // ── 応募者・履歴(選択中のイベントのみ) ──
 async function loadEntries(){
@@ -462,7 +553,7 @@ $("pushSend").onclick = async () => {
   if (!title) return say("pushMsg", "タイトルを入力してください。", "err");
   if ($("pushLink").value === "event" && !cur) return say("pushMsg", "イベントがありません。「トップページ」を選んでください。", "err");
   if (!confirm("通知の登録者全員に、この内容を送ります。よろしいですか?")) return;
-  const url = $("pushLink").value === "event" ? "/?link=" + encodeURIComponent(cur) : "/";
+  const url = $("pushLink").value === "event" ? "/?link=" + encodeURIComponent(linkOf(events.find(e => e.id === cur))) : "/";
   const btn = $("pushSend"); btn.disabled = true; say("pushMsg", "送信中…");
   try {
     const t = await sendPush({ title, body, url }, p => say("pushMsg", "送信中…(" + p.sent + "件 送信済み)"));
