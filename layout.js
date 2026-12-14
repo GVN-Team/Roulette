@@ -12,6 +12,16 @@ export function showLoading(el){
   el.replaceChildren(s);
 }
 
+// 画面で使う小さなアイコン(線の絵)
+const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+export const ICONS = {
+  edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+  trash: svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  qr: svg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M6 6h1M17 6h1M6 17h1M14 14h3v3M20 14v1M14 20h1M17 20h4v1M20 17v1"/>'),
+  download: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
+};
+
 function mount(html){
   const app = document.getElementById("app");
   app.innerHTML = html;   // 固定のレイアウトだけ(利用者が入力した内容は入れない)
@@ -19,7 +29,16 @@ function mount(html){
 
 export function buildPublic(){
   mount(`
-<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div></header>
+<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div><button class="qrbtn" id="qrBtn" aria-label="QRコードを表示" aria-haspopup="dialog">${ICONS.qr}</button></header>
+
+<div class="qr-back hide" id="qrBack"></div>
+<div class="qr-sheet hide" id="qrSheet" role="dialog" aria-modal="true" aria-labelledby="qrTitle">
+<div class="qr-head"><b id="qrTitle">QRコード</b><button class="sub" id="qrClose" aria-label="閉じる">✕</button></div>
+<div class="qrbox" id="qrBox"></div>
+<div class="qr-url" id="qrUrl"></div>
+<button class="ibtn" id="qrSave">${ICONS.download}<span>保存</span></button>
+<div class="msg" id="qrMsg"></div>
+</div>
 
 <section class="box" id="eventBox">
 <a id="backLink" href="/" class="hide" style="display:inline-block;margin-bottom:8px;font-size:14px">← イベント一覧へ</a>
@@ -113,7 +132,7 @@ export function buildAdmin(){
 <div id="drawerBack" class="drawer-back hide"></div>
 <nav class="drawer" id="drawer" aria-label="管理メニュー" aria-hidden="true">
 <div class="drawer-head"><img src="/favicon.svg" alt=""><b>Rouletter 管理画面</b><button class="sub" id="menuClose" aria-label="メニューを閉じる">✕</button></div>
-<a href="#events" data-view="events">イベントの選択・作成<span class="nav-note" id="evSum"></span></a>
+<a href="#events" data-view="events">イベント設定<span class="nav-note" id="evSum"></span></a>
 <a href="#link" data-view="link">リンクと開催状態<span class="nav-note" id="linkSum"></span></a>
 <a href="#limit" data-view="limit">無料の参加人数<span class="nav-note" id="limSum"></span></a>
 <a href="#roulette" data-view="roulette">ルーレット抽選</a>
@@ -123,29 +142,45 @@ export function buildAdmin(){
 <div class="drawer-foot"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
 </nav>
 
+<div id="sheetBack" class="drawer-back hide"></div>
+<div class="sheet hide" id="evPanel" role="dialog" aria-modal="true" aria-labelledby="evPanelTitle">
+<div class="sheet-head"><b id="evPanelTitle">イベント一覧</b><button class="sub" id="evPanelClose" aria-label="閉じる">✕</button></div>
+<div id="evPanelList"></div>
+<div style="margin-top:12px">
+<button class="sub ibtn" id="evPanelAddBtn">${ICONS.plus}<span>追加</span></button>
+<div id="evPanelAddForm" class="hide" style="margin-top:8px">
+<input type="text" id="evPanelName" maxlength="60" placeholder="イベント名" enterkeyhint="done">
+<div class="row" style="margin-top:8px"><button id="evPanelAddOk">追加する</button><button class="sub" id="evPanelAddCancel">キャンセル</button></div>
+</div>
+</div>
+<div class="msg" id="evPanelMsg"></div>
+</div>
+
 <div class="box" id="evBar">
 <div class="sub-t" style="margin-bottom:6px">対象のイベント</div>
-<select id="evSel" style="width:100%"></select>
+<div class="row" style="flex-wrap:nowrap"><select id="evSel" style="flex:1;min-width:0"></select><button class="sub ibtn" id="evEditBtn" aria-haspopup="dialog">${ICONS.edit}<span>編集</span></button></div>
 <div class="msg" id="evMsg"></div>
 </div>
 
 <section class="box view hide" id="view-events">
-<div class="row"><button class="sub" id="newEvBtn">+ 新しいイベント</button><button class="sub hide" id="editEvBtn">選んだイベントのタイトル・説明文を編集</button></div>
-<div id="evForm" class="hide" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
-<label class="sub-t" for="evTitle">タイトル</label>
-<input type="text" id="evTitle" maxlength="60">
-<label class="sub-t" for="evDesc" style="display:block;margin-top:10px">説明文</label>
+<div id="descBody" class="hide">
+<div class="sub-t" style="margin-bottom:4px">選択中のイベントの説明文</div>
+<div style="font-weight:700;margin-bottom:8px;word-break:break-all" id="descFor"></div>
 <textarea id="evDesc" placeholder="# 見出し&#10;**太字** や {{太字}}&#10;{表示する文字,link=https://example.com}"></textarea>
 <div class="sub-t">書き方:行頭の # / ## / ### で大きい見出し、**文字** か {{文字}} で太字、{表示する文字,link=URL} でリンク</div>
 <div class="prev" id="evPrev"></div>
-<div id="slugBox" style="margin-top:10px">
-<span class="sub-t">リンクの種類:</span>
-<label class="r"><input type="radio" name="lt" value="random" checked>ランダム</label>
-<label class="r"><input type="radio" name="lt" value="custom">指定</label>
-<input type="text" id="evSlug" class="hide" maxlength="40" placeholder="英数字 - _ のみ(例: summer2026)" style="margin-top:6px">
-<div style="margin-top:10px"><label class="r"><input type="checkbox" id="evNotify">作成したら、通知を送る</label></div>
+<div class="row" style="margin-top:10px"><button id="descSaveBtn">説明文を保存</button></div>
+<div class="msg" id="descMsg"></div>
 </div>
-<div class="row" style="margin-top:12px"><button id="saveEvBtn">作成する</button><button class="sub" id="cancelEvBtn">キャンセル</button></div>
+<div class="noev sub-t hide">イベントがありません。下の「+ 追加」からイベントを追加してください。</div>
+
+<div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+<div class="sub-t" style="margin-bottom:6px">イベントを追加</div>
+<input type="text" id="addName" maxlength="60" placeholder="イベント名" enterkeyhint="done">
+<div style="margin-top:8px"><label class="r"><input type="checkbox" id="addNotify">追加したら、通知を送る</label></div>
+<div class="row" style="margin-top:10px"><button class="ibtn" id="addBtn">${ICONS.plus}<span>追加</span></button></div>
+<div class="msg" id="addMsg"></div>
+<div class="sub-t" style="margin-top:6px">リンクは自動で作られます。名前とリンクは、上の「編集」ボタンから変えられます。</div>
 </div>
 </section>
 
@@ -154,7 +189,7 @@ export function buildAdmin(){
 <div class="linkbox" id="evLink"></div>
 <div class="row"><button class="sub" id="copyBtn">リンクをコピー</button><button class="sub" id="toggleEvBtn"></button></div>
 </div>
-<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+<div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
 </section>
 
 <section class="box view hide" id="view-limit">
@@ -163,7 +198,7 @@ export function buildAdmin(){
 <input type="text" id="limNum" class="hide" inputmode="numeric" enterkeyhint="done" placeholder="人数を入力してEnter" style="width:190px"></div>
 <div class="sub-t" id="limInfo" style="margin-top:4px"></div>
 </div>
-<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+<div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
 </section>
 
 <section class="box view hide" id="view-roulette">
@@ -179,7 +214,7 @@ export function buildAdmin(){
 <div class="msg" id="spinMsg"></div>
 <div class="sub-t" style="margin-top:6px">当選者を除いて回したいときは、応募者一覧でその人の区分を「除外」にしてください。</div>
 </div>
-<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+<div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
 </section>
 
 <section class="box view hide" id="view-entries">
@@ -187,12 +222,12 @@ export function buildAdmin(){
 <div id="list"></div>
 <div class="msg err" id="listErr"></div>
 </div>
-<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+<div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
 </section>
 
 <section class="box view hide" id="view-history">
 <div id="histBody" class="hide"><div id="hist"></div></div>
-<div class="noev sub-t hide">イベントがありません。「イベントの選択・作成」から作成してください。</div>
+<div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
 </section>
 
 <section class="box view hide" id="view-push">

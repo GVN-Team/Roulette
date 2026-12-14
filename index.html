@@ -51,6 +51,15 @@ button:disabled{opacity:.5;cursor:default}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .hide{display:none}
 .price{color:var(--gold);font-weight:900}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.brand .qrbtn{margin:0 0 0 auto;width:44px;height:44px;padding:0;flex:none;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--text);display:flex;align-items:center;justify-content:center}
+.brand .qrbtn svg{width:22px;height:22px}
+.qr-back{position:fixed;inset:0;background:rgba(5,4,12,.72);z-index:30}
+.qr-sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,380px);max-height:92vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px 18px;z-index:40;text-align:center}
+.qr-head{display:flex;align-items:center;justify-content:space-between;font-size:17px}
+.qrbox{background:#fff;border-radius:12px;padding:8px;margin:10px auto 8px;width:min(100%,320px);aspect-ratio:1/1}
+.qrbox img{display:block;width:100%;height:100%}
+.qr-url{color:var(--sub);font-size:12px;word-break:break-all;margin-bottom:2px}
 .evcard{display:block;text-decoration:none;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:10px}
 .evcard:hover,.evcard:focus-visible{border-color:var(--gold)}
 .evcard b{display:block;font-size:17px;color:var(--gold)}
@@ -79,9 +88,10 @@ paintFromCache();    // 前回の内容があれば、すぐ描く
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { showLoading } from "/layout.js";
 import { initPush } from "/notify.js";
+import { initQr } from "/qrui.js";
 import { store, plain, paintList, paintEvent, paintQuota, paintMe, setMsg, MSG } from "/ui.js";
 
 const app = initializeApp({
@@ -120,7 +130,9 @@ try {
 if (dres || cres || link) history.replaceState(null, "", location.pathname + (link ? "?link=" + encodeURIComponent(link) : ""));
 
 let ev = null, myEntry = null, editing = false;
-const entryRef = uid => doc(db, "entries", link + "__" + uid);
+// link = URLの ?link=○○(リンクを変えられる) / eventId = イベントの実際のID(応募データのキー。変わらない)
+let eventId = null;
+const entryRef = uid => doc(db, "entries", eventId + "__" + uid);
 const isOpen = () => ev && ev.status === "open";
 const isFull = () => ev && ev.freeLimit > 0 && (ev.freeCount || 0) >= ev.freeLimit;
 function showQuota(){ paintQuota(ev); }
@@ -166,19 +178,35 @@ async function restList(){
   if (!r.ok) throw await restErr(r);
   return (await r.json()).filter(x => x.document).map(x => ({ id: x.document.name.split("/").pop(), ...fromFields(x.document.fields) }));
 }
+// URLの ?link=○○ から、イベントを探す(昔のイベントはリンク=ID。リンクを変えたイベントは、slug欄で探す)
+async function resolveEvent(l){
+  const d = await smartGet("events", l);
+  if (d.exists && (!d.data.slug || d.data.slug === l)) return { id: l, data: d.data };
+  try {
+    const s = await withTimeout(getDocs(query(collection(db, "events"), where("slug", "==", l), limit(1))), 7000);
+    return s.empty ? null : { id: s.docs[0].id, data: s.docs[0].data() };
+  } catch(e){
+    if (!slow(e)) throw e;
+    console.warn("SDKが遅いのでRESTで読みます: events(slug)");
+    const r = await restFetch("POST", ":runQuery", null, { structuredQuery: { from: [{ collectionId: "events" }], where: { fieldFilter: { field: { fieldPath: "slug" }, op: "EQUAL", value: { stringValue: l } } }, limit: 1 } });
+    if (!r.ok) throw await restErr(r);
+    const x = (await r.json()).find(y => y.document);
+    return x ? { id: x.document.name.split("/").pop(), data: fromFields(x.document.fields) } : null;
+  }
+}
 async function restCreate(user, name, contact){
-  const token = await user.getIdToken(), id = link + "__" + user.uid;
+  const token = await user.getIdToken(), id = eventId + "__" + user.uid;
   let r = await restFetch("GET", "/entries/" + encodeURIComponent(id), token);
   if (r.ok) return { state: "exists", data: fromFields((await r.json()).fields) };
   if (r.status !== 404) throw await restErr(r);
-  r = await restFetch("GET", "/events/" + encodeURIComponent(link), token);
+  r = await restFetch("GET", "/events/" + encodeURIComponent(eventId), token);
   if (!r.ok) throw await restErr(r);
   ev = fromFields((await r.json()).fields); showQuota();
   if (isFull()) return { state: "full" };
-  const data = { uid: user.uid, name, contact, type: "free", eventId: link };
+  const data = { uid: user.uid, name, contact, type: "free", eventId };
   r = await restFetch("POST", ":commit", token, { writes: [
     { update: { name: FS_NAME + "/entries/" + id, fields: toFields(data) }, currentDocument: { exists: false }, updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
-    { update: { name: FS_NAME + "/events/" + link }, updateMask: { fieldPaths: [] }, currentDocument: { exists: true }, updateTransforms: [{ fieldPath: "freeCount", increment: { integerValue: "1" } }] },
+    { update: { name: FS_NAME + "/events/" + eventId }, updateMask: { fieldPaths: [] }, currentDocument: { exists: true }, updateTransforms: [{ fieldPath: "freeCount", increment: { integerValue: "1" } }] },
   ] });
   if (!r.ok) {
     const e = await restErr(r);
@@ -190,7 +218,7 @@ async function restCreate(user, name, contact){
   return { state: "created", data };
 }
 async function restEdit(user, name, contact){
-  const token = await user.getIdToken(), id = link + "__" + user.uid;
+  const token = await user.getIdToken(), id = eventId + "__" + user.uid;
   const r = await restFetch("PATCH", "/entries/" + encodeURIComponent(id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&currentDocument.exists=true", token, { fields: toFields({ name, contact }) });
   if (!r.ok) throw await restErr(r);
 }
@@ -206,7 +234,7 @@ async function loadList(){
         rows = s.docs.map(d => ({ id: d.id, ...d.data() }));
       } catch(e){ if (!slow(e)) throw e; console.warn("SDKが遅いのでRESTで読みます: events"); rows = await restList(); }
       rows.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
-      const slim = rows.map(r => ({ id: r.id, title: r.title || r.id, sub: plain(r.description) }));
+      const slim = rows.map(r => ({ id: r.slug || r.id, title: r.title || r.id, sub: plain(r.description) }));
       store.set("rl:list", { t: Date.now(), rows: slim });
       paintList(slim);
     } catch(e){
@@ -224,18 +252,18 @@ async function loadEvent(){
   if (!link) return loadList();
   $("backLink").classList.remove("hide");
   const cached = store.fresh("rl:ev:" + link);
-  if (cached && cached.ev) ev = cached.ev;   // 前回の内容はもう表示済み。最新は裏で取得する
+  if (cached && cached.ev) { ev = cached.ev; eventId = cached.id || link; }   // 前回の内容はもう表示済み。最新は裏で取得する
   const refresh = async () => {
     try {
-      const s = await smartGet("events", link);
-      if (!s.exists) {
-        store.del("rl:ev:" + link); ev = null;
+      const found = await resolveEvent(link);
+      if (!found) {
+        store.del("rl:ev:" + link); ev = null; eventId = null;
         $("body").classList.add("hide"); $("formBox").classList.add("hide");
         $("evTitle").textContent = "イベントが見つかりません"; $("evDesc").replaceChildren();
         $("evErr").textContent = "リンクが間違っているか、イベントが削除されました。"; return;
       }
-      const fresh = slimEv(s.data), changed = JSON.stringify(fresh) !== JSON.stringify(ev);
-      ev = fresh; store.set("rl:ev:" + link, { t: Date.now(), ev });
+      const fresh = slimEv(found.data), changed = JSON.stringify(fresh) !== JSON.stringify(ev) || eventId !== found.id;
+      ev = fresh; eventId = found.id; store.set("rl:ev:" + link, { t: Date.now(), ev, id: eventId });
       paintEvent(ev);
       if (changed && auth.currentUser) refreshUser(auth.currentUser);   // 開催状況や無料枠が変わっていたら、表示を更新する
     } catch(e){
@@ -293,7 +321,7 @@ async function refreshUser(user){
   const timer = setTimeout(() => { if (!cm) say("読み込みに時間がかかっています。通信状態を確認して、ページを再読み込みしてください。", "err"); }, 30000);
   try {
     const token = await user.getIdToken();
-    const s = await smartGet("entries", link + "__" + user.uid, token);
+    const s = await smartGet("entries", eventId + "__" + user.uid, token);
     let entry = null, verified = false, chatter = false;
     if (s.exists) entry = slimEntry(s.data);
     else {
@@ -315,6 +343,7 @@ async function refreshUser(user){
 
 const eventReady = loadEvent();
 initPush(API_URL);   // 通知のボタン(Web Push)
+initQr(() => location.origin + "/" + (link ? "?link=" + encodeURIComponent(link) : ""));   // 右上のQRコードのボタン
 
 onAuthStateChanged(auth, async user => {
   await eventReady;
@@ -374,10 +403,10 @@ $("submitBtn").onclick = async () => {
     const ref = entryRef(user.uid);
     const ex = await run("応募状況の確認", getDoc(ref));
     if (ex.exists()) return { state: "exists", data: ex.data() };
-    const evRef = doc(db, "events", link);
+    const evRef = doc(db, "events", eventId);
     ev = (await run("無料枠の確認", getDoc(evRef))).data(); showQuota();
     if (isFull()) return { state: "full" };
-    const data = { uid: user.uid, name, contact, type: "free", eventId: link, createdAt: serverTimestamp() };
+    const data = { uid: user.uid, name, contact, type: "free", eventId, createdAt: serverTimestamp() };
     const batch = writeBatch(db);
     batch.set(ref, data);
     batch.update(evRef, { freeCount: increment(1) });
