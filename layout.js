@@ -144,16 +144,20 @@ export function buildAdmin(){
 
 <div id="sheetBack" class="drawer-back hide"></div>
 <div class="sheet hide" id="evPanel" role="dialog" aria-modal="true" aria-labelledby="evPanelTitle">
+<div class="sheet-in">
 <div class="sheet-head"><b id="evPanelTitle">イベント一覧</b><button class="sub" id="evPanelClose" aria-label="閉じる">✕</button></div>
 <div id="evPanelList"></div>
 <div style="margin-top:12px">
 <button class="sub ibtn" id="evPanelAddBtn">${ICONS.plus}<span>追加</span></button>
 <div id="evPanelAddForm" class="hide" style="margin-top:8px">
 <input type="text" id="evPanelName" maxlength="60" placeholder="イベント名" enterkeyhint="done">
-<div class="row" style="margin-top:8px"><button id="evPanelAddOk">追加する</button><button class="sub" id="evPanelAddCancel">キャンセル</button></div>
+<label class="chk"><input type="checkbox" id="evPanelNotify"><span class="box" aria-hidden="true"></span><span>追加したら、通知を送る</span></label>
+<div class="row" style="margin-top:10px"><button id="evPanelAddOk">追加する</button><button class="sub" id="evPanelAddCancel">キャンセル</button></div>
+<div class="sub-t" style="margin-top:8px">リンクは自動で作られます。あとから「編集」で変えられます。</div>
 </div>
 </div>
 <div class="msg" id="evPanelMsg"></div>
+</div>
 </div>
 
 <div class="box" id="evBar">
@@ -172,16 +176,7 @@ export function buildAdmin(){
 <div class="row" style="margin-top:10px"><button id="descSaveBtn">説明文を保存</button></div>
 <div class="msg" id="descMsg"></div>
 </div>
-<div class="noev sub-t hide">イベントがありません。下の「+ 追加」からイベントを追加してください。</div>
-
-<div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
-<div class="sub-t" style="margin-bottom:6px">イベントを追加</div>
-<input type="text" id="addName" maxlength="60" placeholder="イベント名" enterkeyhint="done">
-<div style="margin-top:8px"><label class="r"><input type="checkbox" id="addNotify">追加したら、通知を送る</label></div>
-<div class="row" style="margin-top:10px"><button class="ibtn" id="addBtn">${ICONS.plus}<span>追加</span></button></div>
-<div class="msg" id="addMsg"></div>
-<div class="sub-t" style="margin-top:6px">リンクは自動で作られます。名前とリンクは、上の「編集」ボタンから変えられます。</div>
-</div>
+<div class="noev sub-t hide">イベントがありません。上の「編集」ボタンから、イベントを追加してください。</div>
 </section>
 
 <section class="box view hide" id="view-link">
@@ -203,9 +198,10 @@ export function buildAdmin(){
 
 <section class="box view hide" id="view-roulette">
 <div id="rouletteBody" class="hide">
-<div class="row" style="margin-bottom:10px">
-<label>無料の口数 <input type="number" id="wFree" value="1" min="0" step="1"></label>
-<label>有料の口数 <input type="number" id="wPaid" value="1" min="0" step="1"></label>
+<div class="tickets">
+<div class="trow"><span class="tname">無料</span><span class="tcnt" id="cntFree">0人</span><span class="tx">×</span><input type="number" id="wFree" value="1" min="0" step="1" inputmode="numeric" aria-label="無料の1人あたりの口数"><span class="tx">口</span><span class="tx">=</span><b class="ttot" id="totFree">0口</b></div>
+<div class="trow"><span class="tname">有料</span><span class="tcnt" id="cntPaid">0人</span><span class="tx">×</span><input type="number" id="wPaid" value="1" min="0" step="1" inputmode="numeric" aria-label="有料の1人あたりの口数"><span class="tx">口</span><span class="tx">=</span><b class="ttot" id="totPaid">0口</b></div>
+<div class="sub-t" id="totAll" style="margin-top:6px"></div>
 </div>
 <div class="stage"><div class="pin"></div><canvas id="wheel" width="680" height="680"></canvas></div>
 <div class="winner" id="winner"></div>
@@ -219,6 +215,8 @@ export function buildAdmin(){
 
 <section class="box view hide" id="view-entries">
 <div id="entriesBody" class="hide">
+<div class="searchbox"><input type="search" id="entSearch" placeholder="名前で検索(@から始めるとTikTokのIDで検索)" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="応募者を検索"></div>
+<div class="sub-t" id="entSearchInfo" style="margin:6px 0 4px"></div>
 <div id="list"></div>
 <div class="msg err" id="listErr"></div>
 </div>
