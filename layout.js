@@ -12,6 +12,9 @@ export function showLoading(el){
   el.replaceChildren(s);
 }
 
+// この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
+export const LAYOUT_VERSION = 3;
+
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 export const ICONS = {
