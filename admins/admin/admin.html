@@ -125,7 +125,20 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { initializeAuth, browserSessionPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, writeBatch, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich, contactEl } from "/rich.js";
-import { buildAdmin, showLoading, ICONS } from "/layout.js";
+import * as Layout from "/layout.js";
+const { buildAdmin, showLoading, ICONS } = Layout;
+
+// ── エラーを、画面の上にも出す(スマホはコンソールが見られないため) ──
+function showFatal(msg){
+  let b = document.getElementById("fatal");
+  if (!b) { b = document.createElement("div"); b.id = "fatal"; b.setAttribute("role", "alert"); b.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:100;background:#5a1e2b;color:#fff;padding:12px 14px;font-weight:700;font-size:14px;line-height:1.5;word-break:break-all"; document.body.append(b); }
+  b.textContent = msg;
+}
+window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
+window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
+// layout.js と admin.html は、同じ版で上げる必要がある
+const LAYOUT_NEEDED = 3;
+if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
 
@@ -142,7 +155,8 @@ const auth = initializeAuth(app, { persistence: browserSessionPersistence });
 // 通信環境によってFirestoreが固まることがあるため、確実に動くlong polling方式を使う
 const db = initializeFirestore(app, { experimentalForceLongPolling: true });
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
-const $ = id => document.getElementById(id);
+// 部品が見つからないときは、原因が分かるメッセージを出す
+const $ = id => document.getElementById(id) || (() => { throw new Error("画面の部品「" + id + "」が見つかりません。layout.js が古い可能性があります。"); })();
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props||{}); kids.forEach(k => e.append(k)); return e; };
 const errText = e => (e && e.code === "permission-denied") ? "権限がありません。ログインし直すか、Firestoreルールが最新(イベント対応版)か確認してください。" : "エラー: " + ((e && (e.code || e.message)) || "不明");
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
