@@ -122,7 +122,7 @@ var h=setInterval(function(){if(!t.isConnected)return clearInterval(h);i=(i+1)%4
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { initializeAuth, browserSessionPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { initializeAuth, browserLocalPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, writeBatch, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { renderRich, contactEl } from "/rich.js";
 import * as Layout from "/layout.js";
@@ -150,8 +150,8 @@ const app = initializeApp({
   messagingSenderId: "231334888261",
   appId: "1:231334888261:web:15936b9432c87f4dee742c"
 }, "admin"); // 応募ページとは別名のアプリにして、ログイン状態を完全に分ける
-// 管理者のログインは、このタブを閉じたら消える(sessionStorage)。保存場所を最初から決めておくことで、初期化で固まらないようにする
-const auth = initializeAuth(app, { persistence: browserSessionPersistence });
+// 管理者のログイン状態は、この端末のlocalStorageに保存する(ログアウトを押すまで続く。パスワードは保存しない)。保存場所を最初から決めておくことで、初期化で固まらないようにする
+const auth = initializeAuth(app, { persistence: browserLocalPersistence });
 // 通信環境によってFirestoreが固まることがあるため、確実に動くlong polling方式を使う
 const db = initializeFirestore(app, { experimentalForceLongPolling: true });
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
@@ -338,6 +338,9 @@ $("descSaveBtn").onclick = async () => {
 };
 
 // ── イベントの追加・名前とリンクの変更・削除 ──
+// 編集フォームは同時に1つだけ開く(新しく開くとき、前に開いていたもの[各行の編集/「+追加」]を閉じる)
+let closeEditor = null;
+function openEditor(closer){ if (closeEditor && closeEditor !== closer) closeEditor(); closeEditor = closer; }
 const validSlug = t => /^[A-Za-z0-9_-]{2,40}$/.test(t) && !t.includes("__");
 const slugTaken = (slug, exceptId) => events.some(e => e.id !== exceptId && (e.id === slug || linkOf(e) === slug));   // 他のイベントのID・リンクと重ならないか
 
@@ -366,6 +369,7 @@ function eventRow(e){
     el("div", { className: "einfo" }, el("div", { className: "etitle", textContent: (e.title || e.id) + (e.status === "open" ? "" : "(終了)") }), el("div", { className: "elink", textContent: "link=" + linkOf(e) })),
     el("div", { className: "eact" }, editBtn, delBtn));
   editBtn.onclick = () => {
+    openEditor(show);
     const name = el("input", { type: "text", maxLength: 60, value: e.title || "" }), slug = el("input", { type: "text", maxLength: 40, value: linkOf(e) });
     const ok = el("button", { textContent: "保存" }), cancel = el("button", { className: "sub", textContent: "キャンセル" }), err = el("div", { className: "msg err" });
     const save = async () => {
@@ -427,8 +431,9 @@ function closePanel(){
 $("evEditBtn").onclick = openPanel;
 $("evPanelClose").onclick = closePanel; sheetBack.onclick = closePanel;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
-$("evPanelAddBtn").onclick = () => { $("evPanelAddForm").classList.remove("hide"); $("evPanelName").focus(); };
-$("evPanelAddCancel").onclick = () => { $("evPanelAddForm").classList.add("hide"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; };
+const closeAdd = () => { $("evPanelAddForm").classList.add("hide"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; };
+$("evPanelAddBtn").onclick = () => { openEditor(closeAdd); $("evPanelAddForm").classList.remove("hide"); $("evPanelName").focus(); };
+$("evPanelAddCancel").onclick = () => { closeAdd(); if (closeEditor === closeAdd) closeEditor = null; };
 const panelAdd = async () => {
   const btn = $("evPanelAddOk"); btn.disabled = true;
   try { await addEvent($("evPanelName").value, $("evPanelNotify").checked, "evPanelMsg"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; $("evPanelAddForm").classList.add("hide"); renderPanel(); }
