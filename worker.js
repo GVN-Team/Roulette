@@ -8,6 +8,8 @@ const API = "https://discord.com/api/v10";
 const MANAGE_ROLES = 1n << 28n, ADMINISTRATOR = 1n << 3n;
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json" } });
 const say = (content) => json({ type: 4, data: { content, flags: 64, allowed_mentions: { parse: [] } } });   // 本人にだけ見える返事
+// 本人にだけ見える返事を、色つきのパネル(横線の色つき)で返す
+const card = (description, color) => json({ type: 4, data: { embeds: [{ description, color }], flags: 64, allowed_mentions: { parse: [] } } });
 const hex = (h) => Uint8Array.from(h.match(/../g).map((b) => parseInt(b, 16)));
 
 const VERIFY_CMD = {
@@ -63,11 +65,11 @@ function panel(it) {
 async function grant(it, env) {
   const roleId = it.data.custom_id.slice("verify:".length);
   if (!/^\d{5,25}$/.test(roleId) || !it.guild_id || !it.member?.user) return say("このパネルでは操作できません。");
-  if ((it.member.roles || []).includes(roleId)) return say(`すでに<@&${roleId}>が付与されています。`);
+  if ((it.member.roles || []).includes(roleId)) return card("### ⚠️既に認証済です。", 0xed1a3d);
   const r = await fetch(`${API}/guilds/${it.guild_id}/members/${it.member.user.id}/roles/${roleId}`, {
     method: "PUT", headers: { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "X-Audit-Log-Reason": encodeURIComponent("認証パネル") },
   });
-  if (r.status === 204 || r.status === 200) return say(`認証しました。<@&${roleId}>を付与しました ✅`);
+  if (r.status === 204 || r.status === 200) return card(`### ✅ロール: <@&${roleId}>を付与しました`, 0x57f287);
   if (r.status === 403) return say("付与できませんでした。管理者に、ボットのロールを「付与するロールより上」に移動してもらってください。");
   if (r.status === 404) return say("付与するロールが見つかりません。パネルを作り直してもらってください。");
   console.error("grant", r.status, await r.text());
