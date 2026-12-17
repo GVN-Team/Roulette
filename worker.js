@@ -265,6 +265,17 @@ export default {
             body: JSON.stringify({ access_token: tk.access_token }),
           });
           if (jr.status !== 201 && jr.status !== 204) { console.error("discord join", jr.status, await jr.text()); return back("error", "サーバーに参加できませんでした(" + jr.status + ")。手動で参加してからやり直してください。"); }
+          if (jr.status === 201) {
+            // 参加させた直後に、ボットからお知らせのDMを送る(相手がDMを許可していないと届かない。失敗しても認証は続ける)
+            try {
+              const bh = { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "Content-Type": "application/json" };
+              const cr = await fetch("https://discord.com/api/users/@me/channels", { method: "POST", headers: bh, body: JSON.stringify({ recipient_id: me.id }) });
+              if (cr.ok) {
+                const ch = await cr.json();
+                await fetch("https://discord.com/api/channels/" + ch.id + "/messages", { method: "POST", headers: bh, body: JSON.stringify({ content: "Rouletterの応募のため、サーバーに参加しました🎉\nサイトに戻って、認証(Chatter)と応募を進めてください。\nこのメッセージへの返信は不要です。" }) });
+              }
+            } catch (e) { console.error("discord join dm", e); }
+          }
         }
         const result = await saveVerified(loadServiceAccount(env), uid, { id: me.id, username: me.username }, "discord");
         return back(result);
