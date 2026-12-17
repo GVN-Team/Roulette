@@ -97,8 +97,9 @@ export function buildPublic(){
 <div class="row"><span id="who" style="color:var(--sub);font-size:14px"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
 <div id="discordArea" class="hide">
 <p style="margin:14px 0 4px;font-weight:700">認証 1/2:Discordで認証してください</p>
-<small>指定のDiscordサーバーに参加しているか確認します。参加していない場合は、先に<a href="https://discord.gg/ZwSvnS6H5d" target="_blank" rel="noopener">サーバーに参加</a>してください。</small>
+<small>指定のDiscordサーバーに参加しているか確認します。</small>
 <button id="discordBtn">Discordで認証する</button>
+<small>サーバーに参加していない場合は自動で参加されます</small>
 </div>
 <div id="chatterArea" class="hide">
 <div style="display:flex;align-items:center;gap:10px;margin-top:14px"><img src="/chatter-icon.png" alt="" width="36" height="36" style="border-radius:9px;flex:none"><p style="margin:0;font-weight:700">認証 2/2:Chatterで認証してください</p></div>
