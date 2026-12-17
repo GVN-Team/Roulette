@@ -13,7 +13,7 @@ export function showLoading(el){
 }
 
 // この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
-export const LAYOUT_VERSION = 3;
+export const LAYOUT_VERSION = 5;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -21,6 +21,7 @@ export const ICONS = {
   edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
   trash: svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  mail: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'),
   qr: svg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M6 6h1M17 6h1M6 17h1M14 14h3v3M20 14v1M14 20h1M17 20h4v1M20 17v1"/>'),
   download: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
 };
@@ -32,7 +33,7 @@ function mount(html){
 
 export function buildPublic(){
   mount(`
-<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div><button class="qrbtn" id="qrBtn" aria-label="QRコードを表示" aria-haspopup="dialog">${ICONS.qr}</button></header>
+<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div><button class="qrbtn hide" id="dmBtn" aria-label="DMとお問い合わせ">${ICONS.mail}<span class="dmbadge hide" id="dmBadge"></span></button><button class="qrbtn" id="qrBtn" aria-label="QRコードを表示" aria-haspopup="dialog">${ICONS.qr}</button></header>
 
 <div class="qr-back hide" id="qrBack"></div>
 <div class="qr-sheet hide" id="qrSheet" role="dialog" aria-modal="true" aria-labelledby="qrTitle">
@@ -41,6 +42,16 @@ export function buildPublic(){
 <div class="qr-url" id="qrUrl"></div>
 <button class="ibtn" id="qrSave">${ICONS.download}<span>保存</span></button>
 <div class="msg" id="qrMsg"></div>
+</div>
+
+<div class="qr-back hide" id="dmBack"></div>
+<div class="qr-sheet dm-sheet hide" id="dmSheet" role="dialog" aria-modal="true" aria-labelledby="dmTitle">
+<div class="qr-head"><b id="dmTitle">DM</b><button class="sub" id="dmClose" aria-label="閉じる">✕</button></div>
+<div id="dmList"></div>
+<h3 class="dm-h">お問い合わせ</h3>
+<textarea id="inqText" maxlength="1000" placeholder="運営への質問・ご要望(1000文字まで)" style="min-height:90px"></textarea>
+<button id="inqSend" style="margin-top:8px">送信する</button>
+<div class="msg" id="inqMsg"></div>
 </div>
 
 <section class="box" id="eventBox">
@@ -103,9 +114,14 @@ export function buildPublic(){
 <label for="name">応募者名</label>
 <input id="name" maxlength="30" autocomplete="off">
 <small>偽名でもOKです。公開される名前になります(30文字まで)。</small>
-<label for="contact">連絡先</label>
-<input id="contact" maxlength="100" autocomplete="off" placeholder="メールアドレス または TikTokのID">
-<small>TikTokのIDは「@」より後ろの部分だけを入力してください。</small>
+<label for="recv">受け取り方法</label>
+<select id="recv"><option value="tiktok">TikTok</option><option value="rouletter">Rouletter</option><option value="telegram">Telegram</option></select>
+<div id="contactBox">
+<label for="contact" id="contactLbl">TikTokのID</label>
+<input id="contact" maxlength="100" autocomplete="off" placeholder="例: gvn.nanani">
+<small>「@」より後ろの部分だけを入力してください(必須)。</small>
+</div>
+<small id="recvNote" class="hide">当選したら、Rouletterのサイト内DMにすぐ届きます。</small>
 <button id="submitBtn">この内容で応募する</button>
 <button id="cancelBtn" class="sub hide" style="margin-top:10px">キャンセル</button>
 </div>
@@ -141,6 +157,7 @@ export function buildAdmin(){
 <a href="#roulette" data-view="roulette">ルーレット抽選</a>
 <a href="#entries" data-view="entries">応募者<span class="nav-note"><span id="count">0</span>人</span></a>
 <a href="#history" data-view="history">当選履歴<span class="nav-note" id="histSum"></span></a>
+<a href="#inbox" data-view="inbox">お問い合わせ<span class="nav-note" id="inbSum"></span></a>
 <a href="#push" data-view="push">お知らせ通知<span class="nav-note" id="pushSum"></span></a>
 <div class="drawer-foot"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
 </nav>
@@ -229,6 +246,12 @@ export function buildAdmin(){
 <section class="box view hide" id="view-history">
 <div id="histBody" class="hide"><div id="hist"></div></div>
 <div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
+</section>
+
+<section class="box view hide" id="view-inbox">
+<div class="sub-t" id="inbInfo" style="margin-bottom:8px"></div>
+<div id="inbList"></div>
+<div class="msg err" id="inbErr"></div>
 </section>
 
 <section class="box view hide" id="view-push">

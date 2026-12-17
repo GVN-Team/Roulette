@@ -41,8 +41,8 @@ li{margin:4px 0}
 a{color:var(--mint)}
 label{display:block;font-weight:700;margin:14px 0 4px}
 small{color:var(--sub);display:block;margin-top:4px}
-input{width:100%;padding:12px;font:inherit;font-size:16px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px}
-input:focus,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input,select,textarea{width:100%;padding:12px;font:inherit;font-size:16px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:13px 18px;cursor:pointer;background:var(--gold);color:#241a00;width:100%;margin-top:16px}
 button.sub{background:transparent;color:var(--sub);border:1px solid var(--line);width:auto;padding:8px 14px;margin:0}
 button:disabled{opacity:.5;cursor:default}
@@ -55,6 +55,11 @@ button:disabled{opacity:.5;cursor:default}
 .brand .qrbtn{margin:0 0 0 auto;width:44px;height:44px;padding:0;flex:none;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--text);display:flex;align-items:center;justify-content:center}
 .brand .qrbtn svg{width:22px;height:22px}
 .qr-back{position:fixed;inset:0;background:rgba(5,4,12,.88);z-index:30}
+.dm-sheet{text-align:left}.dm-h{margin:16px 0 8px;font-size:15px}
+.dm-item{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.dm-item.new{border-color:var(--gold)}.dm-item small{display:block;color:var(--sub);margin-bottom:4px}
+.dmbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;line-height:18px;text-align:center}
+.brand #dmBtn{position:relative}.brand #dmBtn.hide{display:none}.brand #dmBtn:not(.hide)+.qrbtn{margin-left:8px}
 .qr-sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,380px);max-height:92vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px 18px;z-index:40;text-align:center}
 .qr-head{display:flex;align-items:center;justify-content:space-between;font-size:17px}
 .qrbox{background:#fff;border-radius:12px;padding:8px;margin:10px auto 8px;width:min(100%,320px);aspect-ratio:1/1}
@@ -194,7 +199,7 @@ async function resolveEvent(l){
     return x ? { id: x.document.name.split("/").pop(), data: fromFields(x.document.fields) } : null;
   }
 }
-async function restCreate(user, name, contact){
+async function restCreate(user, name, contact, receive){
   const token = await user.getIdToken(), id = eventId + "__" + user.uid;
   let r = await restFetch("GET", "/entries/" + encodeURIComponent(id), token);
   if (r.ok) return { state: "exists", data: fromFields((await r.json()).fields) };
@@ -203,7 +208,7 @@ async function restCreate(user, name, contact){
   if (!r.ok) throw await restErr(r);
   ev = fromFields((await r.json()).fields); showQuota();
   if (isFull()) return { state: "full" };
-  const data = { uid: user.uid, name, contact, type: "free", eventId };
+  const data = { uid: user.uid, name, contact, receive, type: "free", eventId };
   r = await restFetch("POST", ":commit", token, { writes: [
     { update: { name: FS_NAME + "/entries/" + id, fields: toFields(data) }, currentDocument: { exists: false }, updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
     { update: { name: FS_NAME + "/events/" + eventId }, updateMask: { fieldPaths: [] }, currentDocument: { exists: true }, updateTransforms: [{ fieldPath: "freeCount", increment: { integerValue: "1" } }] },
@@ -217,9 +222,9 @@ async function restCreate(user, name, contact){
   }
   return { state: "created", data };
 }
-async function restEdit(user, name, contact){
+async function restEdit(user, name, contact, receive){
   const token = await user.getIdToken(), id = eventId + "__" + user.uid;
-  const r = await restFetch("PATCH", "/entries/" + encodeURIComponent(id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&currentDocument.exists=true", token, { fields: toFields({ name, contact }) });
+  const r = await restFetch("PATCH", "/entries/" + encodeURIComponent(id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&updateMask.fieldPaths=receive&currentDocument.exists=true", token, { fields: toFields({ name, contact, receive }) });
   if (!r.ok) throw await restErr(r);
 }
 
@@ -298,7 +303,7 @@ const DMSG = {
 };
 
 const meKey = uid => "rl:me:" + link + ":" + uid;
-const slimEntry = d => ({ name: d.name, contact: d.contact, type: d.type || "free" });
+const slimEntry = d => ({ name: d.name, contact: d.contact, receive: d.receive || "tiktok", type: d.type || "free" });
 const CMSG = {
   not_registered: ["Chatterに登録されたアカウントが見つかりません。通常のアカウントを作成(登録)してから、もう一度認証してください。ゲストアカウントは使えません。", "err"],
   linked_other: ["このChatterアカウントは、別のGoogleアカウントで認証済みです。", "err"],
@@ -345,6 +350,57 @@ const eventReady = loadEvent();
 initPush(API_URL);   // 通知のボタン(Web Push)
 initQr(() => location.origin + "/" + (link ? "?link=" + encodeURIComponent(link) : ""));   // 右上のQRコードのボタン
 
+// ── DM(公式からのメッセージ)と、お問い合わせ ──
+let dms = [];
+const dmBtn = $("dmBtn"), dmBadge = $("dmBadge");
+const fmtT = t => { try { return t.toDate().toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch(e) { return ""; } };
+function paintDm(){
+  const n = dms.filter(m => !m.read).length;
+  dmBadge.textContent = n > 9 ? "9+" : String(n); dmBadge.classList.toggle("hide", !n);
+  const box = $("dmList"); box.replaceChildren();
+  if (!dms.length) { const d = document.createElement("div"); d.className = "sub-t"; d.textContent = "まだメッセージはありません。"; box.append(d); return; }
+  for (const m of dms) {
+    const d = document.createElement("div"); d.className = "dm-item" + (m.read ? "" : " new");
+    const s = document.createElement("small"); s.textContent = "Rouletter 公式 ・ " + fmtT(m.createdAt);
+    d.append(s, document.createTextNode(m.text)); box.append(d);
+  }
+}
+async function loadDm(user){
+  try {
+    const s = await withTimeout(getDocs(query(collection(db, "dms"), where("uid", "==", user.uid))), 8000);
+    dms = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+    dmBtn.classList.remove("hide"); paintDm();
+  } catch(e){ console.error(e); }
+}
+function dmOpen(open){ $("dmBack").classList.toggle("hide", !open); $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; }
+dmBtn.onclick = async () => {
+  dmOpen(true); $("inqMsg").textContent = "";
+  const unread = dms.filter(m => !m.read);
+  paintDm();   // 開いた直後は、未読の枠を残して見せる
+  await Promise.allSettled(unread.map(m => updateDoc(doc(db, "dms", m.id), { read: true })));
+  unread.forEach(m => { m.read = true; }); dmBadge.classList.add("hide");
+};
+$("dmClose").onclick = $("dmBack").onclick = () => { dmOpen(false); paintDm(); };
+$("inqSend").onclick = async () => {
+  const user = auth.currentUser, text = $("inqText").value.trim(), msg = $("inqMsg"), btn = $("inqSend");
+  const say2 = (t, k) => { msg.textContent = t; msg.className = "msg " + (k || ""); };
+  if (!user) return say2("ログインが切れました。ログインし直してください。", "err");
+  if (!text) return say2("内容を入力してください。", "err");
+  btn.disabled = true; say2("送信中…");
+  const d = new Date(), day = d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+  try {
+    let sent = false;
+    for (let n = 0; n < 5 && !sent; n++) {   // 1日5件まで: 番号つきの書類名で作り、使用済みの番号は断られる
+      try { await withTimeout(setDoc(doc(db, "inquiries", user.uid + "__" + day + "__" + n), { uid: user.uid, email: user.email || "", text, createdAt: serverTimestamp() }), 8000); sent = true; }
+      catch(e){ if (e.code !== "permission-denied") throw e; }
+    }
+    if (sent) { $("inqText").value = ""; say2("送信しました。返信はこのDMに届きます。", "ok"); }
+    else say2("お問い合わせは、1日5件までです。明日またお試しください。", "err");
+  } catch(e){ console.error(e); say2("送信できませんでした。通信状態を確認して、もう一度お試しください。", "err"); }
+  btn.disabled = false;
+};
+onAuthStateChanged(auth, user => { if (user) loadDm(user); else { dms = []; dmBtn.classList.add("hide"); dmOpen(false); } });
+
 onAuthStateChanged(auth, async user => {
   await eventReady;
   $("formBox").classList.toggle("hide", !user || !ev);
@@ -375,11 +431,21 @@ async function startAuth(kind, btnId, label){
 $("discordBtn").onclick = () => startAuth("discord", "discordBtn", "Discord");
 $("chatterBtn").onclick = () => startAuth("chatter", "chatterBtn", "Chatter");
 
+// ── 受け取り方法(TikTok / Rouletter / Telegram) ──
+const RECV = { tiktok: { lbl: "TikTokのID", ph: "例: gvn.nanani", re: /^[A-Za-z0-9._]{2,24}$/, msg: "TikTokのID(@より後ろ、英数字と . _ のみ・2〜24文字)" },
+               telegram: { lbl: "TelegramのID", ph: "例: gvn_nanani", re: /^[A-Za-z0-9_]{5,32}$/, msg: "TelegramのID(@より後ろ、英数字と _ のみ・5〜32文字)" } };
+function applyRecv(){
+  const r = $("recv").value, rl = r === "rouletter";
+  $("contactBox").classList.toggle("hide", rl); $("recvNote").classList.toggle("hide", !rl);
+  if (!rl) { $("contactLbl").textContent = RECV[r].lbl; $("contact").placeholder = RECV[r].ph; }
+}
+$("recv").onchange = applyRecv; applyRecv();
+
 // ── 編集 ──
 $("editBtn").onclick = () => {
   editing = true;
   $("doneArea").classList.add("hide"); $("formArea").classList.remove("hide");
-  $("name").value = myEntry.name; $("contact").value = myEntry.contact;
+  $("name").value = myEntry.name; $("recv").value = myEntry.receive || "tiktok"; applyRecv(); $("contact").value = myEntry.contact;
   $("submitBtn").textContent = "変更を保存する"; $("cancelBtn").classList.remove("hide"); say("");
 };
 $("cancelBtn").onclick = () => { $("cancelBtn").classList.add("hide"); say(""); showApplied(); };
@@ -388,14 +454,11 @@ $("submitBtn").onclick = async () => {
   const user = auth.currentUser;
   if (!user) return say("ログインが切れました。ログインし直してください。", "err");
   const name = $("name").value.trim();
-  let contact = $("contact").value.trim();
+  const receive = $("recv").value;
+  const contact = receive === "rouletter" ? "" : $("contact").value.trim().replace(/^@/, "");
   if (!name) return say("応募者名を入力してください。", "err");
   if (name.length > 30) return say("応募者名は30文字以内にしてください。", "err");
-  const isMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
-  if (!isMail) {
-    contact = contact.replace(/^@/, "");
-    if (!/^[A-Za-z0-9._]{2,24}$/.test(contact)) return say("連絡先は、メールアドレスか、TikTokのID(@より後ろ、英数字と . _ のみ)を入力してください。", "err");
-  }
+  if (receive !== "rouletter" && !RECV[receive].re.test(contact)) return say(RECV[receive].msg + "を入力してください。", "err");
   const btn = $("submitBtn"); btn.disabled = true;
   let step = "";
   const run = (name, p) => { step = name; say("送信中…(" + name + ")"); return withTimeout(p, 8000); };
@@ -406,7 +469,7 @@ $("submitBtn").onclick = async () => {
     const evRef = doc(db, "events", eventId);
     ev = (await run("無料枠の確認", getDoc(evRef))).data(); showQuota();
     if (isFull()) return { state: "full" };
-    const data = { uid: user.uid, name, contact, type: "free", eventId, createdAt: serverTimestamp() };
+    const data = { uid: user.uid, name, contact, receive, type: "free", eventId, createdAt: serverTimestamp() };
     const batch = writeBatch(db);
     batch.set(ref, data);
     batch.update(evRef, { freeCount: increment(1) });
@@ -415,15 +478,15 @@ $("submitBtn").onclick = async () => {
   };
   try {
     if (editing) {
-      try { await run("変更を保存", updateDoc(entryRef(user.uid), { name, contact })); }
-      catch(e){ if (!slow(e)) throw e; step = "変更を保存(別方式)"; say("通信が遅いため、別の方式で送信しています…"); await restEdit(user, name, contact); }
-      myEntry = { ...myEntry, name, contact };
+      try { await run("変更を保存", updateDoc(entryRef(user.uid), { name, contact, receive })); }
+      catch(e){ if (!slow(e)) throw e; step = "変更を保存(別方式)"; say("通信が遅いため、別の方式で送信しています…"); await restEdit(user, name, contact, receive); }
+      myEntry = { ...myEntry, name, contact, receive };
       $("cancelBtn").classList.add("hide"); btn.textContent = "この内容で応募する";
       showApplied(); say("変更を保存しました。", "ok");
     } else {
       let res;
       try { res = await sdkCreate(); }
-      catch(e){ if (!slow(e)) throw e; step = "応募(別方式)"; say("通信が遅いため、別の方式で送信しています…"); res = await restCreate(user, name, contact); }
+      catch(e){ if (!slow(e)) throw e; step = "応募(別方式)"; say("通信が遅いため、別の方式で送信しています…"); res = await restCreate(user, name, contact, receive); }
       if (res.state === "full") say("無料枠は満員になりました。有料応募を希望する場合は、TikTokのDMへ。", "err");
       else if (res.state === "exists") { myEntry = res.data; showApplied(); }
       else { myEntry = res.data; showApplied(); say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok"); }

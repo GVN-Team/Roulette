@@ -31,11 +31,14 @@ export function renderRich(text, root) {
     root.append(d);
   }
 }
-// 連絡先 → 開けるリンクに変換(メールならそのまま文字、TikTok IDなら https://www.tiktok.com/@ID)
-export function contactEl(contact) {
+// 連絡先 → 開けるリンクに変換(Rouletterならサイト内DM、メールならそのまま文字、TikTok IDなら https://www.tiktok.com/@ID、Telegramなら https://t.me/ID)
+export function contactEl(contact, receive) {
+  if (receive === "rouletter") { const s = document.createElement("span"); s.textContent = "Rouletter(サイト内DM)"; return s; }
+  contact = contact || "";
   const isMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
   if (isMail) { const s = document.createElement("span"); s.textContent = contact; return s; }
   const id = contact.replace(/^@/, "");
-  const a = document.createElement("a"); a.href = "https://www.tiktok.com/@" + encodeURIComponent(id);
-  a.textContent = "TikTok @" + id + " を開く"; a.target = "_blank"; a.rel = "noopener noreferrer"; return a;
+  const tg = receive === "telegram";
+  const a = document.createElement("a"); a.href = (tg ? "https://t.me/" : "https://www.tiktok.com/@") + encodeURIComponent(id);
+  a.textContent = (tg ? "Telegram @" : "TikTok @") + id + " を開く"; a.target = "_blank"; a.rel = "noopener noreferrer"; return a;
 }
