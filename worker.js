@@ -232,7 +232,7 @@ export default {
         const uid = await verifyIdToken(loadServiceAccount(env), idToken);
         const st = b64url(enc.encode(JSON.stringify({ uid, k: "discord", exp: Math.floor(Date.now() / 1000) + 600 })));
         const state = st + "." + (await hmac(env, st));
-        const authUrl = "https://discord.com/oauth2/authorize?" + new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", redirect_uri: redirectUri, scope: "identify guilds", state });
+        const authUrl = "https://discord.com/oauth2/authorize?" + new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", redirect_uri: redirectUri, scope: env.DISCORD_BOT_TOKEN ? "identify guilds guilds.join" : "identify guilds", state });   // ボットのトークンがあるときだけ、サーバーへの自動参加(guilds.join)も求める
         return json({ url: authUrl }, 200, origin);
       }
 
@@ -257,7 +257,15 @@ export default {
         const [gr, ur] = await Promise.all([fetch("https://discord.com/api/users/@me/guilds", { headers: h }), fetch("https://discord.com/api/users/@me", { headers: h })]);
         if (!gr.ok || !ur.ok) return back("error", "Discord情報の取得失敗(" + gr.status + "/" + ur.status + ")");
         const guilds = await gr.json(), me = await ur.json();
-        if (!guilds.some((g) => g.id === GUILD_ID)) return back("not_member");
+        if (!guilds.some((g) => g.id === GUILD_ID)) {
+          if (!env.DISCORD_BOT_TOKEN) return back("not_member");
+          // 未参加なら、本人が許可した guilds.join でサーバーに参加させる(201=参加させた / 204=すでに参加)
+          const jr = await fetch("https://discord.com/api/guilds/" + GUILD_ID + "/members/" + me.id, {
+            method: "PUT", headers: { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "Content-Type": "application/json" },
+            body: JSON.stringify({ access_token: tk.access_token }),
+          });
+          if (jr.status !== 201 && jr.status !== 204) { console.error("discord join", jr.status, await jr.text()); return back("error", "サーバーに参加できませんでした(" + jr.status + ")。手動で参加してからやり直してください。"); }
+        }
         const result = await saveVerified(loadServiceAccount(env), uid, { id: me.id, username: me.username }, "discord");
         return back(result);
       }
