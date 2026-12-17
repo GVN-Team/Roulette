@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 3;
+const LAYOUT_NEEDED = 5;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -162,7 +162,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", inbox: "お問い合わせ", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -185,6 +185,7 @@ function showView(name){
   $("evBar").classList.toggle("hide", !NEEDS_EVENT.has(name));
   try { localStorage.setItem("rl:adm:view", name); } catch(e){}
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (name === "inbox") loadInbox();
   closeMenu(); window.scrollTo(0, 0);
 }
 menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
@@ -239,8 +240,49 @@ onAuthStateChanged(auth, async user => {
   let last = ""; try { last = localStorage.getItem("rl:adm:view") || ""; } catch(e){}
   showView(location.hash.slice(1) || last || "events");
   loadPushCount();
+  loadInbox();
   await loadEvents();
 });
+
+// ── お問い合わせ(返信すると、その人のDMに届く) ──
+async function loadInbox(){
+  say("inbErr", "");
+  let rows;
+  try { rows = (await getDocs(collection(db, "inquiries"))).docs.map(d => ({ id: d.id, ...d.data() })); }
+  catch(x){ return say("inbErr", errText(x), "err"); }
+  rows.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+  const pending = rows.filter(r => !r.replied).length;
+  $("inbSum").textContent = pending ? pending + "件" : "";
+  $("inbInfo").textContent = rows.length ? "未返信 " + pending + "件 / 全 " + rows.length + "件" : "お問い合わせはまだありません。";
+  const box = $("inbList"); box.replaceChildren();
+  rows.forEach(r => box.append(inqItem(r)));
+}
+function inqItem(r){
+  const when = r.createdAt ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
+  const wrap = el("div", { className: "item", style: "display:block" });
+  const head = el("div", { className: "sub-t", textContent: (r.email || r.uid) + " ・ " + when + (r.replied ? " ・ 返信済み" : "") });
+  const body = el("div", { textContent: r.text, style: "white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 8px" });
+  const ta = el("textarea", { maxLength: 1000, placeholder: "返信(ユーザーのDMに届きます)", style: "min-height:64px;width:100%" });
+  const send = el("button", { textContent: "返信する" }), del = el("button", { className: "sub danger", textContent: "削除" }), msg = el("div", { className: "msg" });
+  send.onclick = async () => {
+    const t = ta.value.trim();
+    if (!t) { msg.className = "msg err"; msg.textContent = "返信の内容を入力してください。"; return; }
+    send.disabled = true; msg.className = "msg"; msg.textContent = "送信中…";
+    try {
+      await addDoc(collection(db, "dms"), { uid: r.uid, text: t, kind: "reply", replyTo: r.id, read: false, createdAt: serverTimestamp() });
+      await updateDoc(doc(db, "inquiries", r.id), { replied: true });
+      ta.value = ""; if (!r.replied) head.textContent += " ・ 返信済み"; r.replied = true;
+      msg.className = "msg ok"; msg.textContent = "返信しました(相手のDMに届きます)。";
+    } catch(x){ msg.className = "msg err"; msg.textContent = errText(x); console.error(x); }
+    send.disabled = false;
+  };
+  del.onclick = async () => {
+    if (!confirm("このお問い合わせを削除しますか?")) return;
+    try { await deleteDoc(doc(db, "inquiries", r.id)); await loadInbox(); } catch(x){ say("inbErr", errText(x), "err"); }
+  };
+  wrap.append(head, body, ta, el("div", { className: "row", style: "margin-top:6px" }, send, del), msg);
+  return wrap;
+}
 
 // ── イベント ──
 const linkOf = e => e.slug || e.id;   // URLの ?link=○○ の文字(リンクを変えたイベントは slug、昔のイベントは ID)
@@ -489,7 +531,7 @@ function renderList(){
       try { await deleteDoc(doc(db,"entries",en.id)); entries = entries.filter(x => x.id !== en.id); renderList(); drawWheel(); syncFreeCount(); }
       catch(e){ $("listErr").textContent = errText(e); }
     };
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactEl(en.contact))));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactEl(en.contact, en.receive))));
   });
 }
 
@@ -499,7 +541,7 @@ function renderHist(rows){
   if (!rows.length) box.append(el("div", {className:"sub-t", textContent:"まだ当選履歴はありません。"}));
   rows.forEach(r => {
     const t = r.createdAt?.toDate ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c"}, contactEl(r.contact))));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c"}, contactEl(r.contact, r.receive))));
   });
 }
 
@@ -570,10 +612,10 @@ $("spinBtn").onclick = async () => {
     requestAnimationFrame(f);
   });
   $("winner").textContent = "🎉 " + win.e.name;
-  const wl = el("div", {style:"margin-top:4px;font-size:16px"}, contactEl(win.e.contact));
+  const wl = el("div", {style:"margin-top:4px;font-size:16px"}, contactEl(win.e.contact, win.e.receive));
   $("winnerLink").replaceChildren(wl);
   try {
-    await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
+    await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, receive: win.e.receive || "tiktok", type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
     msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。";
     await loadHist();
   } catch(e){ msg.className = "msg err"; msg.textContent = "結果の保存に失敗しました(" + errText(e) + ")。この画面を閉じる前に当選者をメモしてください。"; console.error(e); }
