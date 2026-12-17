@@ -13,7 +13,15 @@ const hex = (h) => Uint8Array.from(h.match(/../g).map((b) => parseInt(b, 16)));
 const VERIFY_CMD = {
   name: "verify", description: "認証パネルを設置します", type: 1,
   default_member_permissions: String(MANAGE_ROLES), dm_permission: false,   // 「ロールの管理」権限がある人だけ
-  options: [{ type: 8, name: "role", description: "認証したときに付与するロール", required: true }],   // type 8 = ロール(サーバーの全ロールから選べる)
+  options: [
+    { type: 8, name: "role", description: "認証したときに付与するロール", required: true },   // type 8 = ロール(サーバーの全ロールから選べる)
+    // ※ Discordのオプション名には「.」が使えないので、button.color / label.color は button_color / label_color にしている
+    // ※ ボタンの色は、Discordの決まりで4色(青・グレー・緑・赤)からしか選べない。好きなカラーコードは指定できない
+    { type: 4, name: "button_color", description: "ボタンの色(省略すると緑)", required: false,
+      choices: [{ name: "緑", value: 3 }, { name: "青", value: 1 }, { name: "グレー", value: 2 }, { name: "赤", value: 4 }] },
+    // パネルの横線の色は、好きなカラーコードを指定できる
+    { type: 3, name: "label_color", description: "パネルの横線の色。カラーコード(例: #57F287)。省略すると緑", required: false, max_length: 7 },
+  ],
 };
 
 async function verifySig(request, body, publicKey) {
@@ -37,9 +45,17 @@ function panel(it) {
   if (roleId === it.guild_id) return say("@everyone は選べません。");
   if (role.managed) return say("ボットや連携が管理しているロールは、付与できません。");
   if (BigInt(role.permissions || "0") & ADMINISTRATOR) return say("管理者権限を持つロールは、安全のため選べません。");
+  const opt = (n) => (it.data.options || []).find((o) => o.name === n)?.value;
+  const style = [1, 2, 3, 4].includes(opt("button_color")) ? opt("button_color") : 3;
+  let color = 0x57f287;
+  if (opt("label_color") !== undefined) {
+    const m = /^#?([0-9a-fA-F]{6})$/.exec(String(opt("label_color")).trim());
+    if (!m) return say("label_color は、#57F287 のように、6桁のカラーコードで入力してください。");
+    color = parseInt(m[1], 16) || 1;   // 0(真っ黒)だと色なし扱いになるので、ほぼ黒にする
+  }
   return json({ type: 4, data: {
-    embeds: [{ title: "認証", description: `ボタンを押すと<@&${roleId}>が付与されます`, color: 0x57f287 }],
-    components: [{ type: 1, components: [{ type: 2, style: 3, label: "┋認証する", emoji: { name: "✅" }, custom_id: "verify:" + roleId }] }],
+    embeds: [{ title: "認証", description: `ボタンを押すと<@&${roleId}>が付与されます`, color }],
+    components: [{ type: 1, components: [{ type: 2, style, label: "┋認証する", emoji: { name: "✅" }, custom_id: "verify:" + roleId }] }],
     allowed_mentions: { parse: [] },
   } });
 }
