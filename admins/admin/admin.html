@@ -269,7 +269,7 @@ function inqItem(r){
     if (!t) { msg.className = "msg err"; msg.textContent = "返信の内容を入力してください。"; return; }
     send.disabled = true; msg.className = "msg"; msg.textContent = "送信中…";
     try {
-      await addDoc(collection(db, "dms"), { uid: r.uid, text: t, kind: "reply", replyTo: r.id, read: false, createdAt: serverTimestamp() });
+      await addDoc(collection(db, "dms"), { uid: r.uid, text: t, kind: "reply", replyTo: r.id, quote: String(r.text || "").slice(0, 200), read: false, createdAt: serverTimestamp() });
       await updateDoc(doc(db, "inquiries", r.id), { replied: true });
       ta.value = ""; if (!r.replied) head.textContent += " ・ 返信済み"; r.replied = true;
       msg.className = "msg ok"; msg.textContent = "返信しました(相手のDMに届きます)。";
@@ -281,6 +281,31 @@ function inqItem(r){
     try { await deleteDoc(doc(db, "inquiries", r.id)); await loadInbox(); } catch(x){ say("inbErr", errText(x), "err"); }
   };
   wrap.append(head, body, ta, el("div", { className: "row", style: "margin-top:6px" }, send, del), msg);
+  return wrap;
+}
+
+// ── 連絡先の欄。受け取り方法がRouletterの人には、「公式DMを送る」ボタンを付ける ──
+function contactCell(contact, receive, uid, name){
+  const c = contactEl(contact, receive);
+  if (receive !== "rouletter" || !uid) return c;
+  const wrap = el("div", {}, c);
+  const open = el("button", { className: "sub", textContent: "公式DMを送る", style: "margin-left:8px" });
+  const form = el("div", { className: "hide", style: "margin-top:6px" });
+  const ta = el("textarea", { maxLength: 1000, placeholder: (name || "この人") + " さんへのDM(公式から届きます)", style: "min-height:64px;width:100%" });
+  const send = el("button", { textContent: "送信する" }), msg = el("div", { className: "msg" });
+  open.onclick = () => { form.classList.toggle("hide"); if (!form.classList.contains("hide")) ta.focus(); };
+  send.onclick = async () => {
+    const t = ta.value.trim();
+    if (!t) { msg.className = "msg err"; msg.textContent = "内容を入力してください。"; return; }
+    send.disabled = true; msg.className = "msg"; msg.textContent = "送信中…";
+    try {
+      await addDoc(collection(db, "dms"), { uid, text: t, kind: "official", read: false, createdAt: serverTimestamp() });
+      ta.value = ""; msg.className = "msg ok"; msg.textContent = "送信しました(相手のDMに届きます)。";
+    } catch(x){ msg.className = "msg err"; msg.textContent = errText(x); console.error(x); }
+    send.disabled = false;
+  };
+  form.append(ta, el("div", { style: "margin-top:6px" }, send), msg);
+  c.after(open); wrap.append(form);
   return wrap;
 }
 
@@ -531,7 +556,7 @@ function renderList(){
       try { await deleteDoc(doc(db,"entries",en.id)); entries = entries.filter(x => x.id !== en.id); renderList(); drawWheel(); syncFreeCount(); }
       catch(e){ $("listErr").textContent = errText(e); }
     };
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactEl(en.contact, en.receive))));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactCell(en.contact, en.receive, en.uid || en.id, en.name))));
   });
 }
 
@@ -541,7 +566,7 @@ function renderHist(rows){
   if (!rows.length) box.append(el("div", {className:"sub-t", textContent:"まだ当選履歴はありません。"}));
   rows.forEach(r => {
     const t = r.createdAt?.toDate ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c"}, contactEl(r.contact, r.receive))));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c"}, contactCell(r.contact, r.receive, r.uid || r.entryId, r.name))));
   });
 }
 
@@ -612,7 +637,7 @@ $("spinBtn").onclick = async () => {
     requestAnimationFrame(f);
   });
   $("winner").textContent = "🎉 " + win.e.name;
-  const wl = el("div", {style:"margin-top:4px;font-size:16px"}, contactEl(win.e.contact, win.e.receive));
+  const wl = el("div", {style:"margin-top:4px;font-size:16px"}, contactCell(win.e.contact, win.e.receive, win.e.uid || win.e.id, win.e.name));
   $("winnerLink").replaceChildren(wl);
   try {
     await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, receive: win.e.receive || "tiktok", type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
