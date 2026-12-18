@@ -13,7 +13,7 @@ export function showLoading(el){
 }
 
 // この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
-export const LAYOUT_VERSION = 5;
+export const LAYOUT_VERSION = 6;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -158,6 +158,7 @@ export function buildAdmin(){
 <a href="#roulette" data-view="roulette">ルーレット抽選</a>
 <a href="#entries" data-view="entries">応募者<span class="nav-note"><span id="count">0</span>人</span></a>
 <a href="#history" data-view="history">当選履歴<span class="nav-note" id="histSum"></span></a>
+<a href="#winmail" data-view="winmail">当選メール</a>
 <a href="#inbox" data-view="inbox">お問い合わせ<span class="nav-note" id="inbSum"></span></a>
 <a href="#push" data-view="push">お知らせ通知<span class="nav-note" id="pushSum"></span></a>
 <div class="drawer-foot"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
@@ -247,6 +248,15 @@ export function buildAdmin(){
 <section class="box view hide" id="view-history">
 <div id="histBody" class="hide"><div id="hist"></div></div>
 <div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
+</section>
+
+<section class="box view hide" id="view-winmail">
+<div class="sub-t" style="margin-bottom:8px">受け取り方法が「Rouletter」の人が当選したとき、公式DMに自動で送る文章です。</div>
+<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="wmOn"> 当選したら自動で送る</label>
+<textarea id="wmText" maxlength="1000" placeholder="例: {名前} さん、{イベント} に当選しました!おめでとうございます🎉" style="min-height:140px;width:100%"></textarea>
+<div class="sub-t" style="margin:6px 0 8px">使える言葉: <code>{名前}</code>(当選者の名前)、<code>{イベント}</code>(イベント名)。1000文字まで。</div>
+<button id="wmSave">保存する</button>
+<div class="msg" id="wmMsg"></div>
 </section>
 
 <section class="box view hide" id="view-inbox">

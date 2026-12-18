@@ -355,7 +355,7 @@ initQr(() => location.origin + "/" + (link ? "?link=" + encodeURIComponent(link)
 // ── DM(公式からのメッセージ)と、お問い合わせ ──
 let dms = [], dmState = "loading";   // loading=読み込み中 / ok / err
 const dmBtn = $("dmBtn"), dmBadge = $("dmBadge");
-const fmtT = t => { try { return t.toDate().toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch(e) { return ""; } };
+const fmtT = t => { try { return (t.toDate ? t.toDate() : new Date(t.seconds * 1000)).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch(e) { return ""; } };
 function paintDm(){
   const n = dms.filter(m => !m.read).length;
   dmBadge.textContent = n > 9 ? "9+" : String(n); dmBadge.classList.toggle("hide", !n);
@@ -374,12 +374,16 @@ function paintDm(){
     d.append(document.createTextNode(m.text)); box.append(d);
   }
 }
+// 前回の内容を端末に残しておき、開いた瞬間に出す(裏で最新を取り直す)
+const dmCacheKey = uid => "dmCache:" + uid;
+function dmFromCache(uid){ try { const j = JSON.parse(localStorage.getItem(dmCacheKey(uid)) || "null"); if (Array.isArray(j)) return j; } catch(e){} return null; }
+function saveDmCache(uid){ try { localStorage.setItem(dmCacheKey(uid), JSON.stringify(dms.slice(0, 50).map(m => ({ id: m.id, text: m.text, quote: m.quote || "", read: !!m.read, createdAt: { seconds: (m.createdAt && m.createdAt.seconds) || 0 } })))); } catch(e){} }
 async function loadDm(user){
   try {
     const s = await withTimeout(getDocs(query(collection(db, "dms"), where("uid", "==", user.uid))), 8000);
     dms = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
-    dmState = "ok"; paintDm();
-  } catch(e){ console.error(e); dmState = "err"; paintDm(); }
+    dmState = "ok"; saveDmCache(user.uid); paintDm();
+  } catch(e){ console.error(e); if (!dms.length) dmState = "err"; paintDm(); }
 }
 function dmOpen(open){ $("dmBack").classList.toggle("hide", !open); $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; }
 dmBtn.onclick = async () => {
@@ -388,6 +392,7 @@ dmBtn.onclick = async () => {
   paintDm();   // 開いた直後は、未読の枠を残して見せる
   await Promise.allSettled(unread.map(m => updateDoc(doc(db, "dms", m.id), { read: true })));
   unread.forEach(m => { m.read = true; }); dmBadge.classList.add("hide");
+  if (auth.currentUser) saveDmCache(auth.currentUser.uid);
 };
 $("dmClose").onclick = $("dmBack").onclick = () => { dmOpen(false); paintDm(); };
 $("inqSend").onclick = async () => {
@@ -409,9 +414,9 @@ $("inqSend").onclick = async () => {
   btn.disabled = false;
 };
 // 封筒ボタンは、DMの読み込みを待たずに、すぐ出す(前回ログインしていた端末なら、ページを開いた瞬間から出す)
-try { if (localStorage.getItem("dmHint")) dmBtn.classList.remove("hide"); } catch(e){}
+try { const h = localStorage.getItem("dmHint"); if (h) { dmBtn.classList.remove("hide"); const c = dmFromCache(h); if (c) { dms = c; dmState = "ok"; paintDm(); } } } catch(e){}
 onAuthStateChanged(auth, user => {
-  if (user) { dmBtn.classList.remove("hide"); try { localStorage.setItem("dmHint", "1"); } catch(e){} loadDm(user); }
+  if (user) { dmBtn.classList.remove("hide"); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); }
   else { dms = []; dmState = "loading"; dmBtn.classList.add("hide"); dmOpen(false); try { localStorage.removeItem("dmHint"); } catch(e){} }
 });
 
