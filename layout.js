@@ -13,7 +13,7 @@ export function showLoading(el){
 }
 
 // この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
-export const LAYOUT_VERSION = 6;
+export const LAYOUT_VERSION = 8;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -95,14 +95,18 @@ export function buildPublic(){
 
 <section class="box hide" id="formBox">
 <div class="row"><span id="who" style="color:var(--sub);font-size:14px"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
+<div id="authPick" class="hide">
+<p style="margin:14px 0 4px;font-weight:700">認証の方法を選んでください</p>
+<select id="authKind"><option value="discord">Discord</option><option value="chatter">Chatter</option></select>
+</div>
 <div id="discordArea" class="hide">
-<p style="margin:14px 0 4px;font-weight:700">認証 1/2:Discordで認証してください</p>
+<p style="margin:14px 0 4px;font-weight:700">Discordで認証してください</p>
 <small>指定のDiscordサーバーに参加しているか確認します。</small>
 <button id="discordBtn">Discordで認証する</button>
 <small>サーバーに参加していない場合は自動で参加されます</small>
 </div>
 <div id="chatterArea" class="hide">
-<div style="display:flex;align-items:center;gap:10px;margin-top:14px"><img src="/chatter-icon.png" alt="" width="36" height="36" style="border-radius:9px;flex:none"><p style="margin:0;font-weight:700">認証 2/2:Chatterで認証してください</p></div>
+<div style="display:flex;align-items:center;gap:10px;margin-top:14px"><img src="/chatter-icon.png" alt="" width="36" height="36" style="border-radius:9px;flex:none"><p style="margin:0;font-weight:700">Chatterで認証してください</p></div>
 <small>Chatterに登録した、通常のアカウント(ゲストは不可)かを確認します。まだ登録していない場合は、先に<a href="https://gvn-org-chat.onrender.com" target="_blank" rel="noopener">Chatterに登録</a>してください。</small>
 <button id="chatterBtn">Chatterで認証する</button>
 </div>
@@ -159,6 +163,7 @@ export function buildAdmin(){
 <a href="#entries" data-view="entries">応募者<span class="nav-note"><span id="count">0</span>人</span></a>
 <a href="#history" data-view="history">当選履歴<span class="nav-note" id="histSum"></span></a>
 <a href="#winmail" data-view="winmail">当選メール</a>
+<a href="#winrole" data-view="winrole">当選ロール</a>
 <a href="#inbox" data-view="inbox">お問い合わせ<span class="nav-note" id="inbSum"></span></a>
 <a href="#push" data-view="push">お知らせ通知<span class="nav-note" id="pushSum"></span></a>
 <div class="drawer-foot"><span class="sub-t" id="who"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
@@ -248,6 +253,18 @@ export function buildAdmin(){
 <section class="box view hide" id="view-history">
 <div id="histBody" class="hide"><div id="hist"></div></div>
 <div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
+</section>
+
+<section class="box view hide" id="view-winrole">
+<div class="sub-t" style="margin-bottom:8px">当選した人に、Discordのロールを自動で付けます(付け外しをするのは、認証bot「Verify Checker」です)。Discordで認証した人だけが対象です。</div>
+<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="wrOn"> 当選したらロールを付ける</label>
+<label for="wrRole">付けるロール</label>
+<select id="wrRole" style="width:100%"></select>
+<label for="wrDays" style="display:block;margin-top:10px">外すまでの期間(日)</label>
+<input type="number" id="wrDays" min="0" max="365" value="0" style="width:96px">
+<div class="sub-t" style="margin:6px 0 8px">0にすると、外しません(ずっと付いたままです)。同じ人がまた当選したら、外す日が延びます。</div>
+<button id="wrSave">保存する</button>
+<div class="msg" id="wrMsg"></div>
 </section>
 
 <section class="box view hide" id="view-winmail">

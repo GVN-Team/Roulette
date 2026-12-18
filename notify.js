@@ -2,6 +2,19 @@
 const $ = (id) => document.getElementById(id);
 const b64ToU8 = (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); };
 
+// ログイン中なら、通知の登録に「本人の証明(IDトークン)」を付けて送る(本人あての通知を届けるため)
+let getTok = async () => null;
+export function setPushTokenGetter(fn){ getTok = fn; }
+// ログインした直後に、すでにオンの通知を本人に結びつける
+export async function linkPushToUser(API_URL){
+  try {
+    if (!API_URL || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(), t = await getTok();
+    if (!sub || !t) return;
+    await fetch(API_URL + "/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...sub.toJSON(), idToken: t }) });
+  } catch (e) { /* 通知の結びつけに失敗しても、他の機能は止めない */ }
+}
+
 export async function initPush(API_URL){
   const box = $("notifyBox"); if (!box) return;
   const text = $("notifyText"), btn = $("notifyBtn"), msg = $("notifyMsg");
@@ -22,7 +35,10 @@ export async function initPush(API_URL){
   try { reg = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready; }
   catch (e) { text.textContent = "通知の準備に失敗しました: " + e.message; btn.classList.add("hide"); return; }
 
-  const post = (path, body) => fetch(API_URL + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const post = async (path, body) => {
+    if (path === "/api/push/subscribe") { try { const t = await getTok(); if (t) body = { ...body, idToken: t }; } catch (e) {} }
+    return fetch(API_URL + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  };
   const render = async () => {
     const sub = await reg.pushManager.getSubscription();
     btn.disabled = false; btn.classList.remove("hide");

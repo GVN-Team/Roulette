@@ -97,7 +97,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { showLoading } from "/layout.js";
-import { initPush } from "/notify.js";
+import { initPush, setPushTokenGetter, linkPushToUser } from "/notify.js";
+import { renderRich } from "/rich.js";
 import { initQr } from "/qrui.js";
 import { store, plain, paintList, paintEvent, paintQuota, paintMe, setMsg, MSG } from "/ui.js";
 
@@ -324,7 +325,7 @@ async function refreshUser(user){
     say(r ? MSG[r] : "", r ? "err" : "");
   };
   if (cm) apply(cm.entry, cm.verified, cm.chatter);
-  else { $("who").textContent = user.email || "ログイン中"; ["formArea","discordArea","doneArea"].forEach(i => $(i).classList.add("hide")); showLoading($("msg")); $("msg").className = "msg"; }
+  else { $("who").textContent = user.email || "ログイン中"; ["formArea","authPick","discordArea","chatterArea","doneArea"].forEach(i => $(i).classList.add("hide")); showLoading($("msg")); $("msg").className = "msg"; }
   const timer = setTimeout(() => { if (!cm) say("読み込みに時間がかかっています。通信状態を確認して、ページを再読み込みしてください。", "err"); }, 30000);
   try {
     const token = await user.getIdToken();
@@ -340,7 +341,7 @@ async function refreshUser(user){
     if (!entry && (dres || cres) && !dresShown) {
       dresShown = true;
       const res = cres || dres, tbl = cres ? CMSG : DMSG, name = cres ? "Chatter" : "Discord";
-      if (res === "ok") say(verified && chatter ? "DiscordとChatterの認証が完了しました。応募者名と連絡先を入力してください。" : name + "の認証が完了しました。続けて、もう一方の認証をしてください。", "ok");
+      if (res === "ok") say(name + "の認証が完了しました。応募者名と連絡先を入力してください。", "ok");
       else if (res === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
       else if (tbl[res]) say(tbl[res][0], tbl[res][1]);
     }
@@ -349,6 +350,7 @@ async function refreshUser(user){
 }
 
 const eventReady = loadEvent();
+setPushTokenGetter(() => (auth.currentUser ? auth.currentUser.getIdToken() : null));
 initPush(API_URL);   // 通知のボタン(Web Push)
 initQr(() => location.origin + "/" + (link ? "?link=" + encodeURIComponent(link) : ""));   // 右上のQRコードのボタン
 
@@ -371,7 +373,7 @@ function paintDm(){
       const qt = document.createElement("span"); qt.textContent = m.quote;
       q.append(ic, qt); d.append(q);
     }
-    d.append(document.createTextNode(m.text)); box.append(d);
+    const bd = document.createElement("div"); renderRich(m.text, bd); d.append(bd); box.append(d);
   }
 }
 // 前回の内容を端末に残しておき、開いた瞬間に出す(裏で最新を取り直す)
@@ -416,7 +418,7 @@ $("inqSend").onclick = async () => {
 // 封筒ボタンは、DMの読み込みを待たずに、すぐ出す(前回ログインしていた端末なら、ページを開いた瞬間から出す)
 try { const h = localStorage.getItem("dmHint"); if (h) { dmBtn.classList.remove("hide"); const c = dmFromCache(h); if (c) { dms = c; dmState = "ok"; paintDm(); } } } catch(e){}
 onAuthStateChanged(auth, user => {
-  if (user) { dmBtn.classList.remove("hide"); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); }
+  if (user) { dmBtn.classList.remove("hide"); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); linkPushToUser(API_URL); }
   else { dms = []; dmState = "loading"; dmBtn.classList.add("hide"); dmOpen(false); try { localStorage.removeItem("dmHint"); } catch(e){} }
 });
 
@@ -449,6 +451,10 @@ async function startAuth(kind, btnId, label){
 }
 $("discordBtn").onclick = () => startAuth("discord", "discordBtn", "Discord");
 $("chatterBtn").onclick = () => startAuth("chatter", "chatterBtn", "Chatter");
+$("authKind").onchange = () => {   // 認証の方法(Discord / Chatter)を切り替える
+  const c = $("authKind").value === "chatter";
+  if (!$("authPick").classList.contains("hide")) { $("discordArea").classList.toggle("hide", c); $("chatterArea").classList.toggle("hide", !c); }
+};
 
 // ── 受け取り方法(TikTok / Rouletter / Telegram) ──
 const RECV = { tiktok: { lbl: "TikTokのID", ph: "例: gvn.nanani", re: /^[A-Za-z0-9._]{2,24}$/, msg: "TikTokのID(@より後ろ、英数字と . _ のみ・2〜24文字)" },

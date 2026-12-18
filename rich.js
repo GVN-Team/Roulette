@@ -8,11 +8,21 @@ function ensureStyle() {
   const st = document.createElement("style"); st.id = "rich-style"; st.textContent = CSS; document.head.append(st);
 }
 function inline(text, parent) {
-  const re = /\{\{([\s\S]+?)\}\}|\*\*([\s\S]+?)\*\*|\{([^{}]+?),\s*link=([^{}\s]+?)\s*\}/g;
+  const U = "[\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]";   // URLに使える文字(日本語などは含めない)
+  const re = new RegExp("\\{\\{([\\s\\S]+?)\\}\\}|\\*\\*([\\s\\S]+?)\\*\\*|\\{([^{}]+?),\\s*link=([^{}\\s]+?)\\s*\\}|(https?://" + U + "+)|((?:[a-z0-9-]+\\.)+(?:com|net|org|jp|io|gg|me|co|app|dev|tv|xyz|info|ly|to|cc|gl)(?![\\w-])(?:/" + U + "*)?)", "gi");
   let last = 0, m;
   while ((m = re.exec(text))) {
     if (m.index > last) parent.append(text.slice(last, m.index));
-    if (m[1] !== undefined || m[2] !== undefined) {
+    if (m[5] !== undefined || m[6] !== undefined) {   // 文中のURL・ドメインは、押すと開けるリンクにする
+      if (m[6] !== undefined && m.index > 0 && /[@\w.\/-]/.test(text[m.index - 1])) parent.append(m[0]);   // メールアドレスなどの途中は、リンクにしない
+      else {
+        let u = m[5] !== undefined ? m[5] : m[6];
+        const trail = (u.match(/[.,!?;:)\]]+$/) || [""])[0];   // 文末の句読点や閉じかっこは、リンクに含めない
+        u = u.slice(0, u.length - trail.length);
+        const a = document.createElement("a"); a.href = m[5] !== undefined ? u : "https://" + u; a.textContent = u; a.target = "_blank"; a.rel = "noopener noreferrer";
+        parent.append(a); if (trail) parent.append(trail);
+      }
+    } else if (m[1] !== undefined || m[2] !== undefined) {
       const b = document.createElement("strong"); inline(m[1] ?? m[2], b); parent.append(b);
     } else if (/^https?:\/\//i.test(m[4])) {
       const a = document.createElement("a"); a.href = m[4]; a.textContent = m[3]; a.target = "_blank"; a.rel = "noopener noreferrer"; parent.append(a);
