@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 6;
+const LAYOUT_NEEDED = 8;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -162,7 +162,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", inbox: "お問い合わせ", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", inbox: "お問い合わせ", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -187,6 +187,7 @@ function showView(name){
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   if (name === "inbox") loadInbox();
   if (name === "winmail") loadWinMail();
+  if (name === "winrole") loadWinRole();
   closeMenu(); window.scrollTo(0, 0);
 }
 menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
@@ -271,9 +272,14 @@ function inqItem(r){
     send.disabled = true; msg.className = "msg"; msg.textContent = "送信中…";
     try {
       await addDoc(collection(db, "dms"), { uid: r.uid, text: t, kind: "reply", replyTo: r.id, quote: String(r.text || "").slice(0, 200), read: false, createdAt: serverTimestamp() });
-      await updateDoc(doc(db, "inquiries", r.id), { replied: true });
-      ta.value = ""; if (!r.replied) head.textContent += " ・ 返信済み"; r.replied = true;
-      msg.className = "msg ok"; msg.textContent = "返信しました(相手のDMに届きます)。";
+      let note = "";
+      try { await pushApi("/api/push/user", { uid: r.uid, title: "公式DM", body: "お問い合わせへの返信が届きました。", url: "/" }); }   // 相手の端末に通知
+      catch(e){ console.error(e); note = "(通知は送れませんでしたが、DMには届いています)"; }
+      try { await deleteDoc(doc(db, "inquiries", r.id)); }   // 返信したら、一覧から消す
+      catch(e){ console.error(e); await updateDoc(doc(db, "inquiries", r.id), { replied: true }); note += "(一覧から消せなかったので、返信済みにしました)"; }
+      await loadInbox();
+      say("inbErr", "返信しました。この項目は一覧から消しました。" + note, "ok");
+      return;
     } catch(x){ msg.className = "msg err"; msg.textContent = errText(x); console.error(x); }
     send.disabled = false;
   };
@@ -301,6 +307,30 @@ $("wmSave").onclick = async () => {
   try { await setDoc(doc(db, "adminSettings", "winMail"), { on, text, updatedAt: serverTimestamp() }); winMail = { on, text }; say("wmMsg", "保存しました。", "ok"); }
   catch(x){ say("wmMsg", errText(x), "err"); console.error(x); }
   $("wmSave").disabled = false;
+};
+
+// ── 当選ロール(当選したら、Discordのロールを自動で付ける。外すまでの期間も設定) ──
+async function loadWinRole(){
+  say("wrMsg", "");
+  let cur = { on: false, roleId: "", roleName: "", days: 0 };
+  try { const d = await getDoc(doc(db, "adminSettings", "winRole")); if (d.exists()) cur = { ...cur, ...d.data() }; }
+  catch(x){ return say("wrMsg", errText(x), "err"); }
+  const sel = $("wrRole"); sel.replaceChildren(el("option", { value: "", textContent: "(選んでください)" }));
+  let roles = [];
+  try { roles = (await pushApi("/api/role/roles")).roles || []; }
+  catch(x){ say("wrMsg", "ロール一覧を読み込めませんでした: " + errText(x), "err"); }
+  roles.forEach((r) => sel.append(el("option", { value: r.id, textContent: r.name })));
+  if (cur.roleId && !roles.some((r) => r.id === cur.roleId)) sel.append(el("option", { value: cur.roleId, textContent: (cur.roleName || "不明なロール") + "(一覧にありません)" }));
+  sel.value = cur.roleId || ""; $("wrOn").checked = !!cur.on; $("wrDays").value = cur.days || 0;
+}
+$("wrSave").onclick = async () => {
+  const on = $("wrOn").checked, roleId = $("wrRole").value, days = Math.max(0, Math.min(365, parseInt($("wrDays").value, 10) || 0));
+  if (on && !roleId) return say("wrMsg", "付けるロールを選んでください。", "err");
+  const roleName = roleId ? $("wrRole").selectedOptions[0].textContent : "";
+  $("wrSave").disabled = true; say("wrMsg", "保存中…");
+  try { await setDoc(doc(db, "adminSettings", "winRole"), { on, roleId, roleName, days, updatedAt: serverTimestamp() }); $("wrDays").value = days; say("wrMsg", "保存しました。", "ok"); }
+  catch(x){ say("wrMsg", errText(x), "err"); console.error(x); }
+  $("wrSave").disabled = false;
 };
 
 // ── 連絡先の欄。受け取り方法がRouletterの人には、「公式DMを送る」ボタンを付ける ──
@@ -672,7 +702,17 @@ $("spinBtn").onclick = async () => {
         } else dmNote = " Rouletterの当選者ですが、「当選メール」が未設定か、自動送信がオフなので、DMは送っていません。";
       } catch(x){ dmNote = " 当選DMの送信に失敗しました(" + errText(x) + ")。「公式DMを送る」から送ってください。"; console.error(x); }
     }
-    msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。" + dmNote;
+    let roleNote = "";
+    try {   // 設定してあれば、当選者にDiscordのロールを自動で付ける
+      const sd = await getDoc(doc(db, "adminSettings", "winRole")), wr = sd.exists() ? sd.data() : null;
+      if (wr && wr.on && wr.roleId) {
+        const res = await pushApi("/api/role/grant", { uid: win.e.uid || win.e.id });
+        if (res.status === "granted") roleNote = " ロール「" + (wr.roleName || "") + "」を付けました" + (res.days > 0 ? "(" + res.days + "日後に外します)" : "") + "。";
+        else if (res.status === "no_discord") roleNote = " Discordで認証していない人なので、ロールは付けていません。";
+        else if (res.status === "failed") roleNote = " ロールを付けられませんでした(エラー" + res.code + ")。認証botのロールの順番と権限を確認してください。";
+      }
+    } catch(x){ roleNote = " ロールの付与に失敗しました(" + errText(x) + ")。"; console.error(x); }
+    msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。" + dmNote + roleNote;
     await loadHist();
   } catch(e){ msg.className = "msg err"; msg.textContent = "結果の保存に失敗しました(" + errText(e) + ")。この画面を閉じる前に当選者をメモしてください。"; console.error(e); }
   spinning = false; $("spinBtn").disabled = false;
