@@ -9,5 +9,7 @@
   // service は、ChatterのWorkerの名前(URLの「chatter-login.○○.workers.dev」の最初の部分)と同じにする
   "services": [
     { "binding": "CHATTER", "service": "chatter-login" }
-  ]
+  ],
+  // 1時間ごとに、外す日が来た当選ロールを外す
+  "triggers": { "crons": ["0 * * * *"] }
 }

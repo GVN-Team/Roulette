@@ -172,6 +172,24 @@ function validKeys(k) {
   try { return fromB64url(k.p256dh).length === 65 && fromB64url(k.auth).length === 16; } catch { return false; }
 }
 
+// 登録の書類(docs)あてに、通知を送る。結果を「sent / removed / failed:…」の一覧で返す
+async function deliver(docs, bytes, v, subject, auth) {
+  const hdrs = {};
+  return await Promise.all(docs.map(async (d) => {
+    try {
+      const f = d.fields, sub = { endpoint: f.endpoint.stringValue, p256dh: f.p256dh.stringValue, auth: f.auth.stringValue };
+      const o = new URL(sub.endpoint).origin;
+      hdrs[o] = hdrs[o] || await vapidAuthHeader(v, sub.endpoint, subject);
+      const r = await fetch(sub.endpoint, { method: "POST", body: await encryptPayload(sub, bytes),
+        headers: { Authorization: hdrs[o], "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "normal" } });
+      if (r.status === 404 || r.status === 410) { await fetch("https://firestore.googleapis.com/v1/" + d.name, { method: "DELETE", headers: auth }); return "removed"; }   // 解除済み・無効な登録は削除
+      if (r.ok) return "sent";
+      console.error("push failed", r.status, (await r.text()).slice(0, 120));
+      return "failed:" + r.status;
+    } catch (e) { console.error("push error", e && e.message); return "failed:" + (e && e.message); }
+  }));
+}
+
 async function pushSend(env, sa, request, origin) {
   const b = await request.json().catch(() => ({}));
   const title = typeof b.title === "string" ? b.title.trim() : "", text = typeof b.body === "string" ? b.body.trim() : "";
@@ -186,26 +204,59 @@ async function pushSend(env, sa, request, origin) {
   const lr = await fetch(fsBase(sa) + "/pushSubs?pageSize=20" + cursor, { headers: auth });
   if (!lr.ok) throw new Error("登録者の読み込みに失敗(" + lr.status + ")");
   const data = await lr.json(), docs = data.documents || [];
-  const bytes = enc.encode(JSON.stringify({ title, body: text, url: link })), hdrs = {};
-  const out = await Promise.all(docs.map(async (d) => {
-    try {
-      const f = d.fields, sub = { endpoint: f.endpoint.stringValue, p256dh: f.p256dh.stringValue, auth: f.auth.stringValue };
-      const o = new URL(sub.endpoint).origin;
-      hdrs[o] = hdrs[o] || await vapidAuthHeader(v, sub.endpoint, subject);
-      const r = await fetch(sub.endpoint, { method: "POST", body: await encryptPayload(sub, bytes),
-        headers: { Authorization: hdrs[o], "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "normal" } });
-      if (r.status === 404 || r.status === 410) { await fetch("https://firestore.googleapis.com/v1/" + d.name, { method: "DELETE", headers: auth }); return "removed"; }   // 解除済み・無効な登録は削除
-      if (r.ok) return "sent";
-      console.error("push failed", r.status, (await r.text()).slice(0, 120));
-      return "failed:" + r.status;
-    } catch (e) { console.error("push error", e && e.message); return "failed:" + (e && e.message); }
-  }));
+  const bytes = enc.encode(JSON.stringify({ title, body: text, url: link }));
+  const out = await deliver(docs, bytes, v, subject, auth);
   const failed = out.filter((x) => x.startsWith("failed"));
   return json({ sent: out.filter((x) => x === "sent").length, removed: out.filter((x) => x === "removed").length, failed: failed.length,
     errors: [...new Set(failed)].slice(0, 3), next: data.nextPageToken || null }, 200, origin);
 }
 
+// ── 当選ロール: 認証bot(Verify Checker)に、ロールの付与・剥奪を頼む ──
+// 変数 VERIFY_BOT_URL(認証botのWorkerのURL)と、シークレット ROLE_API_KEY(認証botと同じ合言葉)が必要
+function verifyBot(env, path, body) {
+  if (!env.VERIFY_BOT_URL || !env.ROLE_API_KEY) throw httpErr(500, "VERIFY_BOT_URL / ROLE_API_KEY が未設定です");
+  return fetch(env.VERIFY_BOT_URL.replace(/\/+$/, "") + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.ROLE_API_KEY }, body: JSON.stringify(body || {}) });
+}
+// 当選者(uid)に、管理画面で設定したロールを付ける。外すまでの期間があれば、外す予定(roleGrants)も残す
+async function grantWinRole(env, sa, uid) {
+  const at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at };
+  const sr = await fetch(fsUrl(sa, "adminSettings/winRole"), { headers: auth });
+  if (!sr.ok) return { status: "off" };
+  const f = (await sr.json()).fields || {};
+  const on = f.on && f.on.booleanValue === true, roleId = (f.roleId && f.roleId.stringValue) || "";
+  const days = Number((f.days && (f.days.integerValue ?? f.days.doubleValue)) || 0);
+  if (!on || !roleId) return { status: "off" };
+  const vr = await fetch(fsUrl(sa, "discordVerified/" + uid), { headers: auth });
+  const discordId = vr.ok ? (((await vr.json()).fields || {}).discordId || {}).stringValue || "" : "";
+  if (!discordId) return { status: "no_discord" };   // Discordで認証していない人には、付けられない
+  const r = await verifyBot(env, "/api/role/grant", { userId: discordId, roleId });
+  if (!r.ok) return { status: "failed", code: r.status };
+  if (days > 0) {
+    await fetch(fsUrl(sa, "roleGrants/" + uid + "_" + roleId), { method: "PATCH", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify(fsDoc({ uid, discordId, roleId, revokeAt: new Date(Date.now() + days * 86400000) })) });   // 同じ人がまた当選したら、外す日を延ばす
+  }
+  return { status: "granted", days };
+}
+// 外す日が来たロールを、まとめて外す(1時間ごとに呼ばれる)
+async function revokeDue(env) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT || !env.VERIFY_BOT_URL || !env.ROLE_API_KEY) return;
+  const sa = loadServiceAccount(env), at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at };
+  const qr = await fetch(fsBase(sa) + ":runQuery", { method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "roleGrants" }], where: { fieldFilter: { field: { fieldPath: "revokeAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date().toISOString() } } }, limit: 50 } }) });
+  if (!qr.ok) { console.error("roleGrants query", qr.status); return; }
+  for (const row of await qr.json()) {
+    const d = row.document; if (!d) continue;
+    const f = d.fields || {};
+    try {
+      const r = await verifyBot(env, "/api/role/revoke", { userId: f.discordId && f.discordId.stringValue, roleId: f.roleId && f.roleId.stringValue });
+      if (r.ok || r.status === 404) await fetch("https://firestore.googleapis.com/v1/" + d.name, { method: "DELETE", headers: auth });   // 外せた(または、すでにサーバーにいない)ので、予定を消す
+      else console.error("role revoke failed", r.status);   // 失敗したら、予定を残して、次の回にもう一度試す
+    } catch (e) { console.error("role revoke error", e && e.message); }
+  }
+}
+
 export default {
+  async scheduled(event, env, ctx) { ctx.waitUntil(revokeDue(env).catch((e) => console.error("revokeDue", e && e.message))); },
   async fetch(request, env) {
     const url = new URL(request.url), origin = env.ALLOWED_ORIGIN || "*";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -319,6 +370,21 @@ export default {
       }
 
       // ── Web Push ──
+      if (url.pathname === "/api/role/roles" && request.method === "POST") {   // 管理画面の「付けるロール」の選択肢(管理者のみ)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        await requireAdmin(request, loadServiceAccount(env));
+        const r = await verifyBot(env, "/api/role/list", {});
+        if (!r.ok) return json({ error: "ロール一覧を取得できませんでした(認証botの設定を確認してください: " + r.status + ")" }, 502, origin);
+        return json(await r.json(), 200, origin);
+      }
+      if (url.pathname === "/api/role/grant" && request.method === "POST") {   // 当選者にロールを付ける(管理者のみ)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env);
+        await requireAdmin(request, sa);
+        const b = await request.json().catch(() => ({}));
+        if (typeof b.uid !== "string" || !/^[A-Za-z0-9]{10,64}$/.test(b.uid)) return json({ error: "bad request" }, 400, origin);
+        return json(await grantWinRole(env, sa, b.uid), 200, origin);
+      }
       if (url.pathname.startsWith("/api/push/")) {
         if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
         const sa = loadServiceAccount(env);
@@ -330,8 +396,11 @@ export default {
           const b = await request.json().catch(() => ({})), k = b.keys || {};
           if (!validEndpoint(b.endpoint) || !validKeys(k)) return json({ error: "通知の登録情報が正しくありません" }, 400, origin);
           const at = await firestoreToken(sa);
-          const r = await fetch(fsUrl(sa, "pushSubs/" + await sha256hex(b.endpoint)), { method: "PATCH", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" },
-            body: JSON.stringify(fsDoc({ endpoint: b.endpoint, p256dh: k.p256dh, auth: k.auth, updatedAt: new Date() })) });
+          let uid = "";   // ログイン中なら、通知の登録を本人(uid)に結びつける(本人あての通知を送るため)
+          if (typeof b.idToken === "string" && b.idToken) { try { uid = await verifyIdToken(sa, b.idToken); } catch (e) { uid = ""; } }
+          const mask = ["endpoint", "p256dh", "auth", "updatedAt", ...(uid ? ["uid"] : [])].map((f) => "updateMask.fieldPaths=" + f).join("&");   // ログインしていない登録で、結びつけを消さない
+          const r = await fetch(fsUrl(sa, "pushSubs/" + await sha256hex(b.endpoint)) + "?" + mask, { method: "PATCH", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" },
+            body: JSON.stringify(fsDoc({ endpoint: b.endpoint, p256dh: k.p256dh, auth: k.auth, updatedAt: new Date(), ...(uid ? { uid } : {}) })) });
           if (!r.ok) throw new Error("登録の保存に失敗(" + r.status + ")");
           return json({ ok: true }, 200, origin);
         }
@@ -350,6 +419,23 @@ export default {
           if (!r.ok) throw new Error("登録者数の取得に失敗(" + r.status + ")");
           const j = await r.json();
           return json({ count: Number(j[0]?.result?.aggregateFields?.n?.integerValue || 0) }, 200, origin);
+        }
+        if (url.pathname === "/api/push/user" && request.method === "POST") {   // 特定の1人あての通知(管理者のみ。お問い合わせへの返信など)
+          await requireAdmin(request, sa);
+          const b = await request.json().catch(() => ({}));
+          const uid = typeof b.uid === "string" && /^[A-Za-z0-9]{10,64}$/.test(b.uid) ? b.uid : "";
+          const title = typeof b.title === "string" ? b.title.trim() : "", text = typeof b.body === "string" ? b.body.trim() : "";
+          const link = typeof b.url === "string" && b.url.startsWith("/") && b.url.length <= 200 ? b.url : "/";
+          if (!uid || !title || title.length > 60 || text.length > 200) return json({ error: "宛先・タイトル・本文が正しくありません" }, 400, origin);
+          const subject = env.VAPID_SUBJECT || env.ALLOWED_ORIGIN;
+          if (!subject) throw httpErr(500, "ALLOWED_ORIGIN(または VAPID_SUBJECT)が未設定です");
+          const at = await firestoreToken(sa), v = await getVapid(sa, at), auth = { Authorization: "Bearer " + at };
+          const qr = await fetch(fsBase(sa) + ":runQuery", { method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+            body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "pushSubs" }], where: { fieldFilter: { field: { fieldPath: "uid" }, op: "EQUAL", value: { stringValue: uid } } }, limit: 10 } }) });
+          if (!qr.ok) throw new Error("通知の宛先の検索に失敗(" + qr.status + ")");
+          const rows = (await qr.json()).filter((x) => x.document).map((x) => x.document);
+          const out = await deliver(rows, enc.encode(JSON.stringify({ title, body: text, url: link })), v, subject, auth);
+          return json({ found: rows.length, sent: out.filter((x) => x === "sent").length }, 200, origin);
         }
         if (url.pathname === "/api/push/send" && request.method === "POST") {
           await requireAdmin(request, sa);
