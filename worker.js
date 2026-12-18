@@ -76,9 +76,45 @@ async function grant(it, env) {
   return say("付与できませんでした。しばらくしてからもう一度お試しください。");
 }
 
+// 合言葉の比較(長さや中身の違いが、時間でばれにくいように)
+async function sameStr(a, b) {
+  const enc = new TextEncoder();
+  const [x, y] = (await Promise.all([a, b].map((v) => crypto.subtle.digest("SHA-256", enc.encode(String(v)))))).map((d) => new Uint8Array(d));
+  let diff = 0; for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+// ── ロールの付与・剥奪の窓口。Roulette GVN のWorkerだけが、合言葉(ROLE_API_KEY)つきで呼ぶ ──
+//   POST /api/role/list   { }                   → このサーバーで付けてよいロールの一覧
+//   POST /api/role/grant  { userId, roleId }    → ロールを付ける
+//   POST /api/role/revoke { userId, roleId }    → ロールを外す
+// 対象のサーバーは、変数 GUILD_ID で固定(ほかのサーバーには使えない)
+async function roleApi(request, env, url) {
+  const key = request.headers.get("X-Api-Key") || "";
+  if (!env.ROLE_API_KEY || !env.GUILD_ID || !(await sameStr(key, env.ROLE_API_KEY))) return new Response("forbidden", { status: 403 });
+  const b = await request.json().catch(() => ({}));
+  const auth = { Authorization: "Bot " + env.DISCORD_BOT_TOKEN };
+  if (url.pathname === "/api/role/list") {
+    const r = await fetch(`${API}/guilds/${env.GUILD_ID}/roles`, { headers: auth });
+    if (!r.ok) return json({ error: "roles " + r.status }, 502);
+    const roles = (await r.json())
+      .filter((x) => x.id !== env.GUILD_ID && !x.managed && !(BigInt(x.permissions || "0") & ADMINISTRATOR))   // @everyone・ボット管理・管理者権限のロールは出さない
+      .sort((a, c) => c.position - a.position).map((x) => ({ id: x.id, name: x.name, color: x.color }));
+    return json({ roles });
+  }
+  const userId = String(b.userId || ""), roleId = String(b.roleId || "");
+  if (!/^\d{5,25}$/.test(userId) || !/^\d{5,25}$/.test(roleId) || roleId === env.GUILD_ID) return json({ error: "bad request" }, 400);
+  const method = url.pathname === "/api/role/grant" ? "PUT" : "DELETE";
+  const r = await fetch(`${API}/guilds/${env.GUILD_ID}/members/${userId}/roles/${roleId}`, { method, headers: { ...auth, "X-Audit-Log-Reason": encodeURIComponent("当選ロール") } });
+  if (r.status === 204 || r.status === 200) return json({ ok: true });
+  console.error("role api", url.pathname, r.status, await r.text());
+  return json({ ok: false, status: r.status }, r.status === 404 ? 404 : 502);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/role/") && request.method === "POST") return roleApi(request, env, url);
     // コマンドの登録(最初に1回だけ): https://このWorkerのURL/register?key=SETUP_KEY
     if (url.pathname === "/register") {
       if (!env.SETUP_KEY || url.searchParams.get("key") !== env.SETUP_KEY) return new Response("forbidden", { status: 403 });

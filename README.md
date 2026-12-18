@@ -24,6 +24,12 @@ Worker には保存先が無く、再デプロイしても、前に設置した�
    `https://discord.com/oauth2/authorize?client_id=Application ID&permissions=268435456&integration_type=0&scope=bot%20applications.commands`
 9. サーバー設定 → ロール で、**ボットのロールを、付与したいロールより上**に移動する(これをしないと403で付与できない)。
 
+## 当選ロールの自動付与(Roulette GVN と連携するとき)
+Roulette GVN の Worker から、ロールの付け外しを頼まれる窓口(`/api/role/…`)がある。
+- 認証botのWorkerに追加: 変数 `GUILD_ID`(ロールを付けるサーバーのID)、シークレット `ROLE_API_KEY`(好きな長い合言葉)。
+- Roulette GVN のWorkerにも追加: 変数 `VERIFY_BOT_URL`(認証botのWorkerのURL。末尾に `/` なし)、シークレット `ROLE_API_KEY`(**認証botと同じ合言葉**)。
+- 合言葉が合わない呼び出しは、すべて断る。付けられるのは `GUILD_ID` のサーバーだけ。
+
 ## 使い方
 - 設置したいチャンネルで `/verify role:○○`(「ロールの管理」権限がある人だけ使える)。
 - 色(省略できる。省略すると緑):
