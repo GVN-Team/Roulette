@@ -57,7 +57,9 @@ button:disabled{opacity:.5;cursor:default}
 .qr-back{position:fixed;inset:0;background:rgba(5,4,12,.88);z-index:30}
 .dm-sheet{text-align:left}.dm-h{margin:16px 0 8px;font-size:15px}
 .dm-item{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
-.dm-item.new{border-color:var(--gold)}.dm-item small{display:block;color:var(--sub);margin-bottom:4px}
+.dm-item.new{border-color:var(--gold)}
+.dm-quote{display:flex;gap:6px;align-items:flex-start;opacity:.55;font-size:13px;white-space:normal;margin:0 0 6px;padding:0 0 6px;border-bottom:1px dashed var(--line)}
+.dm-quote span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.dm-item small{display:block;color:var(--sub);margin-bottom:4px}
 .dmbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;line-height:18px;text-align:center}
 .brand #dmBtn{position:relative}.brand #dmBtn.hide{display:none}.brand #dmBtn:not(.hide)+.qrbtn{margin-left:8px}
 .qr-sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,380px);max-height:92vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px 18px;z-index:40;text-align:center}
@@ -351,26 +353,33 @@ initPush(API_URL);   // 通知のボタン(Web Push)
 initQr(() => location.origin + "/" + (link ? "?link=" + encodeURIComponent(link) : ""));   // 右上のQRコードのボタン
 
 // ── DM(公式からのメッセージ)と、お問い合わせ ──
-let dms = [];
+let dms = [], dmState = "loading";   // loading=読み込み中 / ok / err
 const dmBtn = $("dmBtn"), dmBadge = $("dmBadge");
 const fmtT = t => { try { return t.toDate().toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch(e) { return ""; } };
 function paintDm(){
   const n = dms.filter(m => !m.read).length;
   dmBadge.textContent = n > 9 ? "9+" : String(n); dmBadge.classList.toggle("hide", !n);
   const box = $("dmList"); box.replaceChildren();
-  if (!dms.length) { const d = document.createElement("div"); d.className = "sub-t"; d.textContent = "まだメッセージはありません。"; box.append(d); return; }
+  if (!dms.length) { const d = document.createElement("div"); d.className = "sub-t"; d.textContent = dmState === "loading" ? "読み込み中…" : dmState === "err" ? "読み込めませんでした。時間をおいて、開き直してください。" : "まだメッセージはありません。"; box.append(d); return; }
   for (const m of dms) {
     const d = document.createElement("div"); d.className = "dm-item" + (m.read ? "" : " new");
     const s = document.createElement("small"); s.textContent = "Rouletter 公式 ・ " + fmtT(m.createdAt);
-    d.append(s, document.createTextNode(m.text)); box.append(d);
+    d.append(s);
+    if (m.quote) {   // 返信のとき: 自分が送った内容を、半透明・リプライマーク付きで上に出す
+      const q = document.createElement("div"); q.className = "dm-quote";
+      const ic = document.createElement("span"); ic.textContent = "↩\uFE0E";
+      const qt = document.createElement("span"); qt.textContent = m.quote;
+      q.append(ic, qt); d.append(q);
+    }
+    d.append(document.createTextNode(m.text)); box.append(d);
   }
 }
 async function loadDm(user){
   try {
     const s = await withTimeout(getDocs(query(collection(db, "dms"), where("uid", "==", user.uid))), 8000);
     dms = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
-    dmBtn.classList.remove("hide"); paintDm();
-  } catch(e){ console.error(e); }
+    dmState = "ok"; paintDm();
+  } catch(e){ console.error(e); dmState = "err"; paintDm(); }
 }
 function dmOpen(open){ $("dmBack").classList.toggle("hide", !open); $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; }
 dmBtn.onclick = async () => {
@@ -399,7 +408,12 @@ $("inqSend").onclick = async () => {
   } catch(e){ console.error(e); say2("送信できませんでした。通信状態を確認して、もう一度お試しください。", "err"); }
   btn.disabled = false;
 };
-onAuthStateChanged(auth, user => { if (user) loadDm(user); else { dms = []; dmBtn.classList.add("hide"); dmOpen(false); } });
+// 封筒ボタンは、DMの読み込みを待たずに、すぐ出す(前回ログインしていた端末なら、ページを開いた瞬間から出す)
+try { if (localStorage.getItem("dmHint")) dmBtn.classList.remove("hide"); } catch(e){}
+onAuthStateChanged(auth, user => {
+  if (user) { dmBtn.classList.remove("hide"); try { localStorage.setItem("dmHint", "1"); } catch(e){} loadDm(user); }
+  else { dms = []; dmState = "loading"; dmBtn.classList.add("hide"); dmOpen(false); try { localStorage.removeItem("dmHint"); } catch(e){} }
+});
 
 onAuthStateChanged(auth, async user => {
   await eventReady;
