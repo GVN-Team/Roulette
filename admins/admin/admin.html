@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 5;
+const LAYOUT_NEEDED = 6;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -162,7 +162,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", inbox: "お問い合わせ", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", inbox: "お問い合わせ", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -186,6 +186,7 @@ function showView(name){
   try { localStorage.setItem("rl:adm:view", name); } catch(e){}
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   if (name === "inbox") loadInbox();
+  if (name === "winmail") loadWinMail();
   closeMenu(); window.scrollTo(0, 0);
 }
 menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
@@ -283,6 +284,24 @@ function inqItem(r){
   wrap.append(head, body, ta, el("div", { className: "row", style: "margin-top:6px" }, send, del), msg);
   return wrap;
 }
+
+// ── 当選メール(Rouletterを選んだ人が当選したとき、公式DMに自動で送る文章) ──
+let winMail = null;   // { on, text }
+async function loadWinMail(){
+  say("wmMsg", "");
+  try { const d = await getDoc(doc(db, "adminSettings", "winMail")); winMail = d.exists() ? d.data() : { on: false, text: "" }; }
+  catch(x){ say("wmMsg", errText(x), "err"); return winMail; }
+  $("wmOn").checked = !!winMail.on; $("wmText").value = winMail.text || "";
+  return winMail;
+}
+$("wmSave").onclick = async () => {
+  const on = $("wmOn").checked, text = $("wmText").value.trim();
+  if (on && !text) return say("wmMsg", "自動で送るには、文章を入力してください。", "err");
+  $("wmSave").disabled = true; say("wmMsg", "保存中…");
+  try { await setDoc(doc(db, "adminSettings", "winMail"), { on, text, updatedAt: serverTimestamp() }); winMail = { on, text }; say("wmMsg", "保存しました。", "ok"); }
+  catch(x){ say("wmMsg", errText(x), "err"); console.error(x); }
+  $("wmSave").disabled = false;
+};
 
 // ── 連絡先の欄。受け取り方法がRouletterの人には、「公式DMを送る」ボタンを付ける ──
 function contactCell(contact, receive, uid, name){
@@ -641,7 +660,19 @@ $("spinBtn").onclick = async () => {
   $("winnerLink").replaceChildren(wl);
   try {
     await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, receive: win.e.receive || "tiktok", type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
-    msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。";
+    let dmNote = "";
+    if (win.e.receive === "rouletter") {   // Rouletterを選んだ人には、保存してある当選メールを公式DMで自動送信
+      try {
+        const wm = winMail || await loadWinMail(), to = win.e.uid || win.e.id;
+        if (wm && wm.on && wm.text && to) {
+          const evName = (events.find(x => x.id === cur) || {}).name || "";
+          const text = wm.text.split("{名前}").join(win.e.name).split("{イベント}").join(evName);
+          await addDoc(collection(db, "dms"), { uid: to, text, kind: "win", read: false, createdAt: serverTimestamp() });
+          dmNote = " 当選DMを自動で送りました。";
+        } else dmNote = " Rouletterの当選者ですが、「当選メール」が未設定か、自動送信がオフなので、DMは送っていません。";
+      } catch(x){ dmNote = " 当選DMの送信に失敗しました(" + errText(x) + ")。「公式DMを送る」から送ってください。"; console.error(x); }
+    }
+    msg.className = "msg ok"; msg.textContent = "当選結果を保存しました。" + dmNote;
     await loadHist();
   } catch(e){ msg.className = "msg err"; msg.textContent = "結果の保存に失敗しました(" + errText(e) + ")。この画面を閉じる前に当選者をメモしてください。"; console.error(e); }
   spinning = false; $("spinBtn").disabled = false;
