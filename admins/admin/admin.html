@@ -124,7 +124,7 @@ var h=setInterval(function(){if(!t.isConnected)return clearInterval(h);i=(i+1)%4
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { initializeAuth, browserLocalPersistence, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, collection, getDocs, getDoc, setDoc, updateDoc, doc, deleteDoc, addDoc, writeBatch, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { renderRich, contactEl } from "/rich.js";
+import { renderRich, contactEl, firstUrl } from "/rich.js";
 import * as Layout from "/layout.js";
 const { buildAdmin, showLoading, ICONS } = Layout;
 
@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 8;
+const LAYOUT_NEEDED = 9;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -271,7 +271,8 @@ function inqItem(r){
     if (!t) { msg.className = "msg err"; msg.textContent = "返信の内容を入力してください。"; return; }
     send.disabled = true; msg.className = "msg"; msg.textContent = "送信中…";
     try {
-      await addDoc(collection(db, "dms"), { uid: r.uid, text: t, kind: "reply", replyTo: r.id, quote: String(r.text || "").slice(0, 200), read: false, createdAt: serverTimestamp() });
+      const pv = await previewOf(t);
+      await addDoc(collection(db, "dms"), { uid: r.uid, text: t, kind: "reply", replyTo: r.id, quote: String(r.text || "").slice(0, 200), ...(pv ? { preview: pv } : {}), read: false, createdAt: serverTimestamp() });
       let note = "";
       try { await pushApi("/api/push/user", { uid: r.uid, title: "公式DM", body: "お問い合わせへの返信が届きました。", url: "/" }); }   // 相手の端末に通知
       catch(e){ console.error(e); note = "(通知は送れませんでしたが、DMには届いています)"; }
@@ -291,21 +292,44 @@ function inqItem(r){
   return wrap;
 }
 
-// ── 当選メール(Rouletterを選んだ人が当選したとき、公式DMに自動で送る文章) ──
-let winMail = null;   // { on, text }
+// ── リンクのプレビュー: DMの文章にURLがあれば、タイトル・説明・画像を取って、DMに付ける ──
+async function previewOf(text){
+  const u = firstUrl(text);
+  if (!u) return null;
+  try { const p = await pushApi("/api/link-preview", { url: u }); return p && (p.title || p.image) ? p : null; }
+  catch(e){ console.error("link preview", e); return null; }   // プレビューが作れなくても、DMは送る
+}
+
+// ── 当選メール(Rouletterを選んだ人が当選したとき、公式DMに自動で送る文章。共通+イベントごと) ──
+const wmDocId = (t) => t ? "winMail__" + t : "winMail";
+function fillWmTargets(){
+  const sel = $("wmTarget"), keep = sel.value;
+  sel.replaceChildren(el("option", { value: "", textContent: "共通(すべてのイベント)" }));
+  events.forEach((e) => sel.append(el("option", { value: e.id, textContent: e.name })));
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+}
 async function loadWinMail(){
-  say("wmMsg", "");
-  try { const d = await getDoc(doc(db, "adminSettings", "winMail")); winMail = d.exists() ? d.data() : { on: false, text: "" }; }
-  catch(x){ say("wmMsg", errText(x), "err"); return winMail; }
-  $("wmOn").checked = !!winMail.on; $("wmText").value = winMail.text || "";
-  return winMail;
+  say("wmMsg", ""); fillWmTargets();
+  try {
+    const d = await getDoc(doc(db, "adminSettings", wmDocId($("wmTarget").value))), v = d.exists() ? d.data() : { on: false, text: "" };
+    $("wmOn").checked = !!v.on; $("wmText").value = v.text || "";
+  } catch(x){ say("wmMsg", errText(x), "err"); }
+}
+$("wmTarget").onchange = loadWinMail;
+// 当選したイベント用の文章。そのイベント専用があればそれ、無ければ共通
+async function pickWinMail(evId){
+  if (evId) { const d = await getDoc(doc(db, "adminSettings", "winMail__" + evId)); if (d.exists() && d.data().text) return d.data(); }
+  const c = await getDoc(doc(db, "adminSettings", "winMail"));
+  return c.exists() ? c.data() : null;
 }
 $("wmSave").onclick = async () => {
-  const on = $("wmOn").checked, text = $("wmText").value.trim();
+  const t = $("wmTarget").value, on = $("wmOn").checked, text = $("wmText").value.trim();
   if (on && !text) return say("wmMsg", "自動で送るには、文章を入力してください。", "err");
   $("wmSave").disabled = true; say("wmMsg", "保存中…");
-  try { await setDoc(doc(db, "adminSettings", "winMail"), { on, text, updatedAt: serverTimestamp() }); winMail = { on, text }; say("wmMsg", "保存しました。", "ok"); }
-  catch(x){ say("wmMsg", errText(x), "err"); console.error(x); }
+  try {
+    if (t && !text) { await deleteDoc(doc(db, "adminSettings", wmDocId(t))); $("wmOn").checked = false; say("wmMsg", "このイベント専用の文章を消しました。共通の文章が使われます。", "ok"); }
+    else { await setDoc(doc(db, "adminSettings", wmDocId(t)), { on, text, updatedAt: serverTimestamp() }); say("wmMsg", "保存しました。", "ok"); }
+  } catch(x){ say("wmMsg", errText(x), "err"); console.error(x); }
   $("wmSave").disabled = false;
 };
 
@@ -348,7 +372,8 @@ function contactCell(contact, receive, uid, name){
     if (!t) { msg.className = "msg err"; msg.textContent = "内容を入力してください。"; return; }
     send.disabled = true; msg.className = "msg"; msg.textContent = "送信中…";
     try {
-      await addDoc(collection(db, "dms"), { uid, text: t, kind: "official", read: false, createdAt: serverTimestamp() });
+      const pv = await previewOf(t);
+      await addDoc(collection(db, "dms"), { uid, text: t, kind: "official", ...(pv ? { preview: pv } : {}), read: false, createdAt: serverTimestamp() });
       ta.value = ""; msg.className = "msg ok"; msg.textContent = "送信しました(相手のDMに届きます)。";
     } catch(x){ msg.className = "msg err"; msg.textContent = errText(x); console.error(x); }
     send.disabled = false;
@@ -693,11 +718,12 @@ $("spinBtn").onclick = async () => {
     let dmNote = "";
     if (win.e.receive === "rouletter") {   // Rouletterを選んだ人には、保存してある当選メールを公式DMで自動送信
       try {
-        const wm = winMail || await loadWinMail(), to = win.e.uid || win.e.id;
+        const wm = await pickWinMail(cur), to = win.e.uid || win.e.id;
         if (wm && wm.on && wm.text && to) {
           const evName = (events.find(x => x.id === cur) || {}).name || "";
           const text = wm.text.split("{名前}").join(win.e.name).split("{イベント}").join(evName);
-          await addDoc(collection(db, "dms"), { uid: to, text, kind: "win", read: false, createdAt: serverTimestamp() });
+          const pv = await previewOf(text);
+          await addDoc(collection(db, "dms"), { uid: to, text, kind: "win", ...(pv ? { preview: pv } : {}), read: false, createdAt: serverTimestamp() });
           dmNote = " 当選DMを自動で送りました。";
         } else dmNote = " Rouletterの当選者ですが、「当選メール」が未設定か、自動送信がオフなので、DMは送っていません。";
       } catch(x){ dmNote = " 当選DMの送信に失敗しました(" + errText(x) + ")。「公式DMを送る」から送ってください。"; console.error(x); }
@@ -746,12 +772,17 @@ $("pushSend").onclick = async () => {
   const title = $("pushTitle").value.trim(), body = $("pushBody").value.trim();
   if (!title) return say("pushMsg", "タイトルを入力してください。", "err");
   if ($("pushLink").value === "event" && !cur) return say("pushMsg", "イベントがありません。「トップページ」を選んでください。", "err");
-  if (!confirm("通知の登録者全員に、この内容を送ります。よろしいですか?")) return;
+  if (!confirm("通知の登録者全員に、この内容を送ります。公式DMのお知らせにも入ります。よろしいですか?")) return;
   const url = $("pushLink").value === "event" ? "/?link=" + encodeURIComponent(linkOf(events.find(e => e.id === cur))) : "/";
   const btn = $("pushSend"); btn.disabled = true; say("pushMsg", "送信中…");
   try {
     const t = await sendPush({ title, body, url }, p => say("pushMsg", "送信中…(" + p.sent + "件 送信済み)"));
     say("pushMsg", "送信 " + t.sent + "件 / 失敗 " + t.failed + "件 / 無効な登録を削除 " + t.removed + "件" + (t.errors.length ? "(失敗の理由: " + t.errors.join(", ") + ")" : ""), t.failed ? "err" : "ok");
+    try {   // 公式DMの「お知らせ」にも入れる(ログインした全員の受信箱に出る)
+      const text = "### " + title + (body ? "\n" + body : "") + (url !== "/" ? "\n" + location.origin + url : "");
+      const pv = await previewOf(text);
+      await addDoc(collection(db, "announcements"), { title, text, ...(pv ? { preview: pv } : {}), createdAt: serverTimestamp() });
+    } catch(e){ console.error(e); say("pushMsg", $("pushMsg").textContent + "(公式DMのお知らせには入れられませんでした: " + errText(e) + ")", "err"); }
     loadPushCount();
   } catch(e){ say("pushMsg", "送信に失敗しました: " + e.message, "err"); console.error(e); }
   btn.disabled = false;
