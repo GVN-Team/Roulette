@@ -211,6 +211,64 @@ async function pushSend(env, sa, request, origin) {
     errors: [...new Set(failed)].slice(0, 3), next: data.nextPageToken || null }, 200, origin);
 }
 
+// ── リンクのプレビュー(タイトル・説明・画像)の取得。管理者だけが呼べる ──
+// 内部のアドレス・IPアドレスの直指定・ポート指定は断る。転送(リダイレクト)も、行き先を毎回確かめる
+function safePublicUrl(u) {
+  let x; try { x = new URL(u); } catch { return null; }
+  if (x.protocol !== "https:" && x.protocol !== "http:") return null;
+  const h = x.hostname.toLowerCase();
+  if (x.username || x.password || (x.port && x.port !== "80" && x.port !== "443")) return null;
+  if (!h.includes(".") || h.startsWith("[") || /^\d+(\.\d+){3}$/.test(h) || /^\d+$/.test(h) || h === "localhost" || /\.(local|localhost|internal|lan|home|corp|arpa)$/.test(h)) return null;
+  return x;
+}
+const decodeEntities = (s) => String(s).replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos|nbsp);/gi, (m, e) => {
+  const t = e.toLowerCase();
+  if (t === "amp") return "&"; if (t === "lt") return "<"; if (t === "gt") return ">"; if (t === "quot") return '"'; if (t === "apos") return "'"; if (t === "nbsp") return " ";
+  const n = t[1] === "x" ? parseInt(t.slice(2), 16) : parseInt(t.slice(1), 10);
+  return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+});
+function metaOf(html) {
+  const o = {};
+  for (const m of html.match(/<meta\b[^>]*>/gi) || []) {
+    const k = (/(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(m) || [])[1], c = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m) || [];
+    const v = c[1] !== undefined ? c[1] : c[2];
+    if (k && v !== undefined && o[k.toLowerCase()] === undefined) o[k.toLowerCase()] = decodeEntities(v).trim();
+  }
+  const t = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  if (t) o._title = decodeEntities(t[1]).replace(/\s+/g, " ").trim();
+  return o;
+}
+async function fetchPreview(raw) {
+  let cur = safePublicUrl(raw);
+  if (!cur) throw httpErr(400, "このURLは、プレビューに使えません");
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(cur.href, { redirect: "manual", signal: AbortSignal.timeout(6000), headers: { "User-Agent": "Mozilla/5.0 (compatible; RouletterLinkPreview/1.0)", Accept: "text/html,application/xhtml+xml" } });
+    const loc = r.headers.get("location");
+    if (r.status >= 300 && r.status < 400 && loc) {
+      const nx = safePublicUrl(new URL(loc, cur).href);
+      if (!nx) throw httpErr(400, "転送先が、プレビューに使えないURLです");
+      cur = nx; continue;
+    }
+    if (!r.ok) throw httpErr(502, "相手のページを取得できませんでした(" + r.status + ")");
+    if (!/text\/html|application\/xhtml/i.test(r.headers.get("content-type") || "")) throw httpErr(415, "ページではないため、プレビューを作れません");
+    const reader = r.body.getReader(), chunks = []; let n = 0;   // 先頭の300KBまでだけ読む
+    while (n < 300000) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); n += value.length; }
+    reader.cancel().catch(() => {});
+    const buf = new Uint8Array(n); let off = 0; for (const c of chunks) { buf.set(c, off); off += c.length; }
+    const cs = (/charset=([\w-]+)/i.exec(r.headers.get("content-type") || "") || [])[1] || (/<meta[^>]+charset=["']?([\w-]+)/i.exec(new TextDecoder("latin1").decode(buf.subarray(0, 2048))) || [])[1] || "utf-8";
+    let html; try { html = new TextDecoder(cs).decode(buf); } catch { html = new TextDecoder("utf-8").decode(buf); }
+    const m = metaOf(html);
+    const abs = (v) => { try { const u = new URL(v, cur); return u.protocol === "https:" || u.protocol === "http:" ? u.href : ""; } catch { return ""; } };
+    return {
+      url: cur.href, site: (m["og:site_name"] || cur.hostname.replace(/^www\./, "")).slice(0, 60),
+      title: (m["og:title"] || m["twitter:title"] || m._title || "").slice(0, 120),
+      description: (m["og:description"] || m["twitter:description"] || m.description || "").slice(0, 200),
+      image: abs(m["og:image"] || m["twitter:image"] || ""),
+    };
+  }
+  throw httpErr(400, "転送が多すぎます");
+}
+
 // ── 当選ロール: 認証bot(Verify Checker)に、ロールの付与・剥奪を頼む ──
 // 変数 VERIFY_BOT_URL(認証botのWorkerのURL)と、シークレット ROLE_API_KEY(認証botと同じ合言葉)が必要
 function verifyBot(env, path, body) {
@@ -374,6 +432,13 @@ export default {
       }
 
       // ── Web Push ──
+      if (url.pathname === "/api/link-preview" && request.method === "POST") {   // リンクのプレビュー(管理者のみ。DMを送るときに、管理画面が使う)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        await requireAdmin(request, loadServiceAccount(env));
+        const b = await request.json().catch(() => ({}));
+        if (typeof b.url !== "string" || b.url.length > 500) return json({ error: "bad request" }, 400, origin);
+        return json(await fetchPreview(b.url), 200, origin);
+      }
       if (url.pathname === "/api/role/roles" && request.method === "POST") {   // 管理画面の「付けるロール」の選択肢(管理者のみ)
         if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
         await requireAdmin(request, loadServiceAccount(env));
