@@ -58,6 +58,11 @@ button:disabled{opacity:.5;cursor:default}
 .dm-sheet{text-align:left}.dm-h{margin:16px 0 8px;font-size:15px}
 .dm-item{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
 .dm-item.new{border-color:var(--gold)}
+.dm-prev{display:block;margin-top:8px;border:1px solid var(--line);border-radius:10px;overflow:hidden;color:inherit;text-decoration:none;background:var(--bg)}
+.dm-prev img{width:100%;max-height:160px;object-fit:cover;display:block}
+.dm-prev-b{padding:8px 10px;display:flex;flex-direction:column;gap:2px;white-space:normal}
+.dm-prev-b small{margin:0;color:var(--sub)}.dm-prev-b b{font-size:14px}
+.dm-prev-b span{font-size:12px;color:var(--sub);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .dm-quote{display:flex;gap:6px;align-items:flex-start;opacity:.55;font-size:13px;white-space:normal;margin:0 0 6px;padding:0 0 6px;border-bottom:1px dashed var(--line)}
 .dm-quote span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.dm-item small{display:block;color:var(--sub);margin-bottom:4px}
 .dmbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;line-height:18px;text-align:center}
@@ -95,7 +100,7 @@ paintFromCache();    // 前回の内容があれば、すぐ描く
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { initializeFirestore, doc, getDoc, setDoc, updateDoc, writeBatch, increment, collection, getDocs, query, where, limit, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { showLoading } from "/layout.js";
 import { initPush, setPushTokenGetter, linkPushToUser } from "/notify.js";
 import { renderRich } from "/rich.js";
@@ -358,13 +363,23 @@ initQr(() => location.origin + "/" + (link ? "?link=" + encodeURIComponent(link)
 let dms = [], dmState = "loading";   // loading=読み込み中 / ok / err
 const dmBtn = $("dmBtn"), dmBadge = $("dmBadge");
 const fmtT = t => { try { return (t.toDate ? t.toDate() : new Date(t.seconds * 1000)).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch(e) { return ""; } };
+// リンクのプレビュー(LINE風のカード)。押すとそのページが開く
+function prevCard(p){
+  const a = document.createElement("a"); a.className = "dm-prev"; a.href = p.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+  if (p.image && /^https?:\/\//i.test(p.image)) { const im = document.createElement("img"); im.src = p.image; im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.onerror = () => im.remove(); a.append(im); }
+  const b = document.createElement("div"); b.className = "dm-prev-b";
+  const s = document.createElement("small"); s.textContent = p.site || "";
+  const t = document.createElement("b"); t.textContent = p.title || p.url;
+  const ds = document.createElement("span"); ds.textContent = p.description || "";
+  b.append(s, t, ds); a.append(b); return a;
+}
 function paintDm(){
-  const n = dms.filter(m => !m.read).length;
+  const n = dms.filter(m => !isRead(m)).length;
   dmBadge.textContent = n > 9 ? "9+" : String(n); dmBadge.classList.toggle("hide", !n);
   const box = $("dmList"); box.replaceChildren();
   if (!dms.length) { const d = document.createElement("div"); d.className = "sub-t"; d.textContent = dmState === "loading" ? "読み込み中…" : dmState === "err" ? "読み込めませんでした。時間をおいて、開き直してください。" : "まだメッセージはありません。"; box.append(d); return; }
   for (const m of dms) {
-    const d = document.createElement("div"); d.className = "dm-item" + (m.read ? "" : " new");
+    const d = document.createElement("div"); d.className = "dm-item" + (isRead(m) ? "" : " new");
     const s = document.createElement("small"); s.textContent = "Rouletter 公式 ・ " + fmtT(m.createdAt);
     d.append(s);
     if (m.quote) {   // 返信のとき: 自分が送った内容を、半透明・リプライマーク付きで上に出す
@@ -373,27 +388,41 @@ function paintDm(){
       const qt = document.createElement("span"); qt.textContent = m.quote;
       q.append(ic, qt); d.append(q);
     }
-    const bd = document.createElement("div"); renderRich(m.text, bd); d.append(bd); box.append(d);
+    const bd = document.createElement("div"); renderRich(m.text, bd); d.append(bd);
+    if (m.preview && /^https?:\/\//i.test(m.preview.url || "")) d.append(prevCard(m.preview));
+    box.append(d);
   }
 }
 // 前回の内容を端末に残しておき、開いた瞬間に出す(裏で最新を取り直す)
 const dmCacheKey = uid => "dmCache:" + uid;
 function dmFromCache(uid){ try { const j = JSON.parse(localStorage.getItem(dmCacheKey(uid)) || "null"); if (Array.isArray(j)) return j; } catch(e){} return null; }
-function saveDmCache(uid){ try { localStorage.setItem(dmCacheKey(uid), JSON.stringify(dms.slice(0, 50).map(m => ({ id: m.id, text: m.text, quote: m.quote || "", read: !!m.read, createdAt: { seconds: (m.createdAt && m.createdAt.seconds) || 0 } })))); } catch(e){} }
+function saveDmCache(uid){ try { localStorage.setItem(dmCacheKey(uid), JSON.stringify(dms.slice(0, 50).map(m => ({ id: m.id, text: m.text, quote: m.quote || "", read: !!m.read, ann: !!m.ann, preview: m.preview || null, createdAt: { seconds: (m.createdAt && m.createdAt.seconds) || 0 } })))); } catch(e){} }
+// お知らせ(全員あて)は、「ここまで見た」の時刻を端末に残して、未読かどうかを決める
+const annSeen = () => { try { return Number(localStorage.getItem("annSeen") || "0"); } catch(e){ return 0; } };
+const setAnnSeen = (ms) => { try { localStorage.setItem("annSeen", String(ms)); } catch(e){} };
+const annMax = () => Math.max(0, ...dms.filter(m => m.ann).map(m => ((m.createdAt && m.createdAt.seconds) || 0) * 1000));
+const isRead = m => m.ann ? ((m.createdAt && m.createdAt.seconds) || 0) * 1000 <= annSeen() : !!m.read;
 async function loadDm(user){
   try {
-    const s = await withTimeout(getDocs(query(collection(db, "dms"), where("uid", "==", user.uid))), 8000);
-    dms = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+    const [a, b] = await Promise.allSettled([
+      withTimeout(getDocs(query(collection(db, "dms"), where("uid", "==", user.uid))), 8000),
+      withTimeout(getDocs(query(collection(db, "announcements"), orderBy("createdAt", "desc"), limit(20))), 8000),
+    ]);
+    if (a.status !== "fulfilled" && b.status !== "fulfilled") throw a.reason;
+    const mine = a.status === "fulfilled" ? a.value.docs.map(d => ({ id: d.id, ...d.data() })) : [];
+    const anns = b.status === "fulfilled" ? b.value.docs.map(d => ({ id: d.id, ann: true, ...d.data() })) : [];
+    dms = [...mine, ...anns].sort((x, y) => ((y.createdAt && y.createdAt.seconds) || 0) - ((x.createdAt && x.createdAt.seconds) || 0));
+    if (!annSeen() && anns.length) setAnnSeen(annMax());   // 初めて開いたときは、すでにあるお知らせを「既読」にする(新しいものから未読になる)
     dmState = "ok"; saveDmCache(user.uid); paintDm();
   } catch(e){ console.error(e); if (!dms.length) dmState = "err"; paintDm(); }
 }
 function dmOpen(open){ $("dmBack").classList.toggle("hide", !open); $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; }
 dmBtn.onclick = async () => {
   dmOpen(true); $("inqMsg").textContent = "";
-  const unread = dms.filter(m => !m.read);
+  const unread = dms.filter(m => !isRead(m));
   paintDm();   // 開いた直後は、未読の枠を残して見せる
-  await Promise.allSettled(unread.map(m => updateDoc(doc(db, "dms", m.id), { read: true })));
-  unread.forEach(m => { m.read = true; }); dmBadge.classList.add("hide");
+  await Promise.allSettled(unread.filter(m => !m.ann).map(m => updateDoc(doc(db, "dms", m.id), { read: true })));
+  unread.forEach(m => { if (!m.ann) m.read = true; }); setAnnSeen(Math.max(annSeen(), annMax())); dmBadge.classList.add("hide");
   if (auth.currentUser) saveDmCache(auth.currentUser.uid);
 };
 $("dmClose").onclick = $("dmBack").onclick = () => { dmOpen(false); paintDm(); };

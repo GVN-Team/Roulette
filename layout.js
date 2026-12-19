@@ -13,7 +13,7 @@ export function showLoading(el){
 }
 
 // この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
-export const LAYOUT_VERSION = 8;
+export const LAYOUT_VERSION = 9;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -269,6 +269,9 @@ export function buildAdmin(){
 
 <section class="box view hide" id="view-winmail">
 <div class="sub-t" style="margin-bottom:8px">受け取り方法が「Rouletter」の人が当選したとき、公式DMに自動で送る文章です。</div>
+<label for="wmTarget">対象</label>
+<select id="wmTarget" style="width:100%;margin-bottom:8px"></select>
+<div class="sub-t" style="margin-bottom:8px">イベントごとの文章を保存すると、そのイベントの当選ではそちらが使われます。空にして保存すると、共通の文章に戻ります。</div>
 <label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="wmOn"> 当選したら自動で送る</label>
 <textarea id="wmText" maxlength="1000" placeholder="例: {名前} さん、{イベント} に当選しました!おめでとうございます🎉" style="min-height:140px;width:100%"></textarea>
 <div class="sub-t" style="margin:6px 0 8px">使える言葉: <code>{名前}</code>(当選者の名前)、<code>{イベント}</code>(イベント名)。1000文字まで。</div>

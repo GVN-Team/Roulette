@@ -52,3 +52,16 @@ export function contactEl(contact, receive) {
   const a = document.createElement("a"); a.href = (tg ? "https://t.me/" : "https://www.tiktok.com/@") + encodeURIComponent(id);
   a.textContent = (tg ? "Telegram @" : "TikTok @") + id + " を開く"; a.target = "_blank"; a.rel = "noopener noreferrer"; return a;
 }
+
+// 文中の最初のURL(http(s):// か、.com などのドメイン)を返す。無ければ ""。リンクのプレビューを作るために使う
+export function firstUrl(text) {
+  const U = "[\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]";
+  const re = new RegExp("https?://" + U + "+|(?:[a-z0-9-]+\\.)+(?:com|net|org|jp|io|gg|me|co|app|dev|tv|xyz|info|ly|to|cc|gl)(?![\\w-])(?:/" + U + "*)?", "gi");
+  for (const m of String(text || "").matchAll(re)) {
+    const isHttp = /^https?:/i.test(m[0]);
+    if (!isHttp && m.index > 0 && /[@\w.\/-]/.test(text[m.index - 1])) continue;   // メールアドレスなどの途中は、除く
+    const u = m[0].replace(/[.,!?;:)\]]+$/, "");
+    return isHttp ? u : "https://" + u;
+  }
+  return "";
+}
