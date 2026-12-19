@@ -8,7 +8,9 @@
   // Chatterの認証用Worker(chatter-login)を、内部で直接呼ぶための設定。
   // service は、ChatterのWorkerの名前(URLの「chatter-login.○○.workers.dev」の最初の部分)と同じにする
   "services": [
-    { "binding": "CHATTER", "service": "chatter-login" }
+    { "binding": "CHATTER", "service": "chatter-login" },
+    // 認証bot(Verify Checker)のWorkerを、内部で直接呼ぶための設定。service は、認証botのWorkerの名前と同じにする
+    { "binding": "VERIFY", "service": "verify-bot" }
   ],
   // 1時間ごとに、外す日が来た当選ロールを外す
   "triggers": { "crons": ["0 * * * *"] }

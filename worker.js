@@ -214,8 +214,12 @@ async function pushSend(env, sa, request, origin) {
 // ── 当選ロール: 認証bot(Verify Checker)に、ロールの付与・剥奪を頼む ──
 // 変数 VERIFY_BOT_URL(認証botのWorkerのURL)と、シークレット ROLE_API_KEY(認証botと同じ合言葉)が必要
 function verifyBot(env, path, body) {
-  if (!env.VERIFY_BOT_URL || !env.ROLE_API_KEY) throw httpErr(500, "VERIFY_BOT_URL / ROLE_API_KEY が未設定です");
-  return fetch(env.VERIFY_BOT_URL.replace(/\/+$/, "") + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.ROLE_API_KEY }, body: JSON.stringify(body || {}) });
+  if (!env.ROLE_API_KEY) throw httpErr(500, "ROLE_API_KEY が未設定です");
+  const init = { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.ROLE_API_KEY }, body: JSON.stringify(body || {}) };
+  // 同じアカウントのWorkerどうしは、URL経由だとCloudflareに弾かれる(エラー1042・404)ことがあるので、直接つなぐ(サービスバインディング VERIFY)
+  if (env.VERIFY) return env.VERIFY.fetch("https://verify-bot" + path, init);
+  if (!env.VERIFY_BOT_URL) throw httpErr(500, "VERIFY_BOT_URL が未設定です(またはサービスバインディング VERIFY がありません)");
+  return fetch(env.VERIFY_BOT_URL.replace(/\/+$/, "") + path, init);
 }
 // 当選者(uid)に、管理画面で設定したロールを付ける。外すまでの期間があれば、外す予定(roleGrants)も残す
 async function grantWinRole(env, sa, uid) {
@@ -374,7 +378,7 @@ export default {
         if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
         await requireAdmin(request, loadServiceAccount(env));
         const r = await verifyBot(env, "/api/role/list", {});
-        if (!r.ok) return json({ error: "ロール一覧を取得できませんでした(認証botの設定を確認してください: " + r.status + ")" }, 502, origin);
+        if (!r.ok) return json({ error: "ロール一覧を取得できませんでした(認証botの設定を確認してください: " + r.status + " " + (await r.text().catch(() => "")).slice(0, 120) + ")" }, 502, origin);
         return json(await r.json(), 200, origin);
       }
       if (url.pathname === "/api/role/grant" && request.method === "POST") {   // 当選者にロールを付ける(管理者のみ)
