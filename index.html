@@ -207,7 +207,7 @@ async function resolveEvent(l){
     return x ? { id: x.document.name.split("/").pop(), data: fromFields(x.document.fields) } : null;
   }
 }
-async function restCreate(user, name, contact, receive){
+async function restCreate(user, name, contact, receive, roleTarget){
   const token = await user.getIdToken(), id = eventId + "__" + user.uid;
   let r = await restFetch("GET", "/entries/" + encodeURIComponent(id), token);
   if (r.ok) return { state: "exists", data: fromFields((await r.json()).fields) };
@@ -216,7 +216,7 @@ async function restCreate(user, name, contact, receive){
   if (!r.ok) throw await restErr(r);
   ev = fromFields((await r.json()).fields); showQuota();
   if (isFull()) return { state: "full" };
-  const data = { uid: user.uid, name, contact, receive, type: "free", eventId };
+  const data = { uid: user.uid, name, contact, receive, roleTarget, type: "free", eventId };
   r = await restFetch("POST", ":commit", token, { writes: [
     { update: { name: FS_NAME + "/entries/" + id, fields: toFields(data) }, currentDocument: { exists: false }, updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
     { update: { name: FS_NAME + "/events/" + eventId }, updateMask: { fieldPaths: [] }, currentDocument: { exists: true }, updateTransforms: [{ fieldPath: "freeCount", increment: { integerValue: "1" } }] },
@@ -230,9 +230,9 @@ async function restCreate(user, name, contact, receive){
   }
   return { state: "created", data };
 }
-async function restEdit(user, name, contact, receive){
+async function restEdit(user, name, contact, receive, roleTarget){
   const token = await user.getIdToken(), id = eventId + "__" + user.uid;
-  const r = await restFetch("PATCH", "/entries/" + encodeURIComponent(id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&updateMask.fieldPaths=receive&currentDocument.exists=true", token, { fields: toFields({ name, contact, receive }) });
+  const r = await restFetch("PATCH", "/entries/" + encodeURIComponent(id) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&updateMask.fieldPaths=receive&updateMask.fieldPaths=roleTarget&currentDocument.exists=true", token, { fields: toFields({ name, contact, receive, roleTarget }) });
   if (!r.ok) throw await restErr(r);
 }
 
@@ -311,7 +311,7 @@ const DMSG = {
 };
 
 const meKey = uid => "rl:me:" + link + ":" + uid;
-const slimEntry = d => ({ name: d.name, contact: d.contact, receive: d.receive || "tiktok", type: d.type || "free" });
+const slimEntry = d => ({ name: d.name, contact: d.contact, receive: d.receive || "tiktok", roleTarget: d.roleTarget || "discord", type: d.type || "free" });
 const CMSG = {
   not_registered: ["Chatterに登録されたアカウントが見つかりません。通常のアカウントを作成(登録)してから、もう一度認証してください。ゲストアカウントは使えません。", "err"],
   linked_other: ["このChatterアカウントは、別のGoogleアカウントで認証済みです。", "err"],
@@ -330,7 +330,7 @@ async function refreshUser(user){
     say(r ? MSG[r] : "", r ? "err" : "");
   };
   if (cm) apply(cm.entry, cm.verified, cm.chatter);
-  else { $("who").textContent = user.email || "ログイン中"; ["formArea","authPick","discordArea","chatterArea","doneArea"].forEach(i => $(i).classList.add("hide")); showLoading($("msg")); $("msg").className = "msg"; }
+  else { $("who").textContent = user.email || "ログイン中"; ["formArea","discordArea","chatterArea","doneArea"].forEach(i => $(i).classList.add("hide")); showLoading($("msg")); $("msg").className = "msg"; }
   const timer = setTimeout(() => { if (!cm) say("読み込みに時間がかかっています。通信状態を確認して、ページを再読み込みしてください。", "err"); }, 30000);
   try {
     const token = await user.getIdToken();
@@ -346,7 +346,7 @@ async function refreshUser(user){
     if (!entry && (dres || cres) && !dresShown) {
       dresShown = true;
       const res = cres || dres, tbl = cres ? CMSG : DMSG, name = cres ? "Chatter" : "Discord";
-      if (res === "ok") say(name + "の認証が完了しました。応募者名と連絡先を入力してください。", "ok");
+      if (res === "ok") say(verified && chatter ? "DiscordとChatterの認証が完了しました。応募者名と連絡先を入力してください。" : name + "の認証が完了しました。続けて、もう一方の認証をしてください。", "ok");
       else if (res === "error") say("認証でエラーが発生しました: " + (dreason || "原因不明"), "err");
       else if (tbl[res]) say(tbl[res][0], tbl[res][1]);
     }
@@ -480,10 +480,6 @@ async function startAuth(kind, btnId, label){
 }
 $("discordBtn").onclick = () => startAuth("discord", "discordBtn", "Discord");
 $("chatterBtn").onclick = () => startAuth("chatter", "chatterBtn", "Chatter");
-$("authKind").onchange = () => {   // 認証の方法(Discord / Chatter)を切り替える
-  const c = $("authKind").value === "chatter";
-  if (!$("authPick").classList.contains("hide")) { $("discordArea").classList.toggle("hide", c); $("chatterArea").classList.toggle("hide", !c); }
-};
 
 // ── 受け取り方法(TikTok / Rouletter / Telegram) ──
 const RECV = { tiktok: { lbl: "TikTokのID", ph: "例: gvn.nanani", re: /^[A-Za-z0-9._]{2,24}$/, msg: "TikTokのID(@より後ろ、英数字と . _ のみ・2〜24文字)" },
@@ -499,7 +495,7 @@ $("recv").onchange = applyRecv; applyRecv();
 $("editBtn").onclick = () => {
   editing = true;
   $("doneArea").classList.add("hide"); $("formArea").classList.remove("hide");
-  $("name").value = myEntry.name; $("recv").value = myEntry.receive || "tiktok"; applyRecv(); $("contact").value = myEntry.contact;
+  $("name").value = myEntry.name; $("recv").value = myEntry.receive || "tiktok"; $("roleTarget").value = myEntry.roleTarget || "discord"; applyRecv(); $("contact").value = myEntry.contact;
   $("submitBtn").textContent = "変更を保存する"; $("cancelBtn").classList.remove("hide"); say("");
 };
 $("cancelBtn").onclick = () => { $("cancelBtn").classList.add("hide"); say(""); showApplied(); };
@@ -508,7 +504,7 @@ $("submitBtn").onclick = async () => {
   const user = auth.currentUser;
   if (!user) return say("ログインが切れました。ログインし直してください。", "err");
   const name = $("name").value.trim();
-  const receive = $("recv").value;
+  const receive = $("recv").value, roleTarget = $("roleTarget").value === "chatter" ? "chatter" : "discord";
   const contact = receive === "rouletter" ? "" : $("contact").value.trim().replace(/^@/, "");
   if (!name) return say("応募者名を入力してください。", "err");
   if (name.length > 30) return say("応募者名は30文字以内にしてください。", "err");
@@ -523,7 +519,7 @@ $("submitBtn").onclick = async () => {
     const evRef = doc(db, "events", eventId);
     ev = (await run("無料枠の確認", getDoc(evRef))).data(); showQuota();
     if (isFull()) return { state: "full" };
-    const data = { uid: user.uid, name, contact, receive, type: "free", eventId, createdAt: serverTimestamp() };
+    const data = { uid: user.uid, name, contact, receive, roleTarget, type: "free", eventId, createdAt: serverTimestamp() };
     const batch = writeBatch(db);
     batch.set(ref, data);
     batch.update(evRef, { freeCount: increment(1) });
@@ -532,15 +528,15 @@ $("submitBtn").onclick = async () => {
   };
   try {
     if (editing) {
-      try { await run("変更を保存", updateDoc(entryRef(user.uid), { name, contact, receive })); }
-      catch(e){ if (!slow(e)) throw e; step = "変更を保存(別方式)"; say("通信が遅いため、別の方式で送信しています…"); await restEdit(user, name, contact, receive); }
-      myEntry = { ...myEntry, name, contact, receive };
+      try { await run("変更を保存", updateDoc(entryRef(user.uid), { name, contact, receive, roleTarget })); }
+      catch(e){ if (!slow(e)) throw e; step = "変更を保存(別方式)"; say("通信が遅いため、別の方式で送信しています…"); await restEdit(user, name, contact, receive, roleTarget); }
+      myEntry = { ...myEntry, name, contact, receive, roleTarget };
       $("cancelBtn").classList.add("hide"); btn.textContent = "この内容で応募する";
       showApplied(); say("変更を保存しました。", "ok");
     } else {
       let res;
       try { res = await sdkCreate(); }
-      catch(e){ if (!slow(e)) throw e; step = "応募(別方式)"; say("通信が遅いため、別の方式で送信しています…"); res = await restCreate(user, name, contact, receive); }
+      catch(e){ if (!slow(e)) throw e; step = "応募(別方式)"; say("通信が遅いため、別の方式で送信しています…"); res = await restCreate(user, name, contact, receive, roleTarget); }
       if (res.state === "full") say("無料枠は満員になりました。有料応募を希望する場合は、TikTokのDMへ。", "err");
       else if (res.state === "exists") { myEntry = res.data; showApplied(); }
       else { myEntry = res.data; showApplied(); say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok"); }

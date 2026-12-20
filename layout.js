@@ -13,7 +13,7 @@ export function showLoading(el){
 }
 
 // この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
-export const LAYOUT_VERSION = 9;
+export const LAYOUT_VERSION = 10;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -95,18 +95,14 @@ export function buildPublic(){
 
 <section class="box hide" id="formBox">
 <div class="row"><span id="who" style="color:var(--sub);font-size:14px"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
-<div id="authPick" class="hide">
-<p style="margin:14px 0 4px;font-weight:700">認証の方法を選んでください</p>
-<select id="authKind"><option value="discord">Discord</option><option value="chatter">Chatter</option></select>
-</div>
 <div id="discordArea" class="hide">
-<p style="margin:14px 0 4px;font-weight:700">Discordで認証してください</p>
+<p style="margin:14px 0 4px;font-weight:700">認証 1/2:Discordで認証してください</p>
 <small>指定のDiscordサーバーに参加しているか確認します。</small>
 <button id="discordBtn">Discordで認証する</button>
 <small>サーバーに参加していない場合は自動で参加されます</small>
 </div>
 <div id="chatterArea" class="hide">
-<div style="display:flex;align-items:center;gap:10px;margin-top:14px"><img src="/chatter-icon.png" alt="" width="36" height="36" style="border-radius:9px;flex:none"><p style="margin:0;font-weight:700">Chatterで認証してください</p></div>
+<div style="display:flex;align-items:center;gap:10px;margin-top:14px"><img src="/chatter-icon.png" alt="" width="36" height="36" style="border-radius:9px;flex:none"><p style="margin:0;font-weight:700">認証 2/2:Chatterで認証してください</p></div>
 <small>Chatterに登録した、通常のアカウント(ゲストは不可)かを確認します。まだ登録していない場合は、先に<a href="https://gvn-org-chat.onrender.com" target="_blank" rel="noopener">Chatterに登録</a>してください。</small>
 <button id="chatterBtn">Chatterで認証する</button>
 </div>
@@ -127,6 +123,8 @@ export function buildPublic(){
 <small>「@」より後ろの部分だけを入力してください(必須)。</small>
 </div>
 <small id="recvNote" class="hide">当選したら、Rouletterのサイト内DMにすぐ届きます。</small>
+<label for="roleTarget">当選したときの、ロールの付与先</label>
+<select id="roleTarget"><option value="discord">Discord</option><option value="chatter">Chatter</option></select>
 <button id="submitBtn">この内容で応募する</button>
 <button id="cancelBtn" class="sub hide" style="margin-top:10px">キャンセル</button>
 </div>
@@ -256,7 +254,7 @@ export function buildAdmin(){
 </section>
 
 <section class="box view hide" id="view-winrole">
-<div class="sub-t" style="margin-bottom:8px">当選した人に、Discordのロールを自動で付けます(付け外しをするのは、認証bot「Verify Checker」です)。Discordで認証した人だけが対象です。</div>
+<div class="sub-t" style="margin-bottom:8px">当選した人に、Discordのロールを自動で付けます(付け外しをするのは、認証bot「Verify Checker」です)。応募のときに、ロールの付与先で「Discord」を選んだ人だけが対象です(Chatterのロールは、準備ができてから)。</div>
 <label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="wrOn"> 当選したらロールを付ける</label>
 <label for="wrRole">付けるロール</label>
 <select id="wrRole" style="width:100%"></select>

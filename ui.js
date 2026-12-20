@@ -70,7 +70,7 @@ export function paintEvent(ev){
 export function paintMe({ entry, verified, chatter, open, full, email }){
   $("formBox").classList.remove("hide");
   $("who").textContent = email || "ログイン中";
-  ["formArea","authPick","discordArea","chatterArea","doneArea"].forEach(i => $(i).classList.add("hide"));
+  ["formArea","discordArea","chatterArea","doneArea"].forEach(i => $(i).classList.add("hide"));
   if (entry) {
     $("doneArea").classList.remove("hide");
     const t = entry.type === "paid" ? "有料" : entry.type === "out" ? "除外" : "無料";
@@ -81,9 +81,8 @@ export function paintMe({ entry, verified, chatter, open, full, email }){
   }
   if (!open) return "closed";
   if (full) return "full";
-  // 認証は、DiscordかChatterのどちらか1つ。済んでいれば応募フォーム、まだなら方法を選ばせる
-  if (verified || chatter) $("formArea").classList.remove("hide");
-  else { $("authPick").classList.remove("hide"); $($("authKind").value === "chatter" ? "chatterArea" : "discordArea").classList.remove("hide"); }
+  // 認証は2つ(Discord → Chatter)。両方済んでから、応募フォームを出す
+  $(!verified ? "discordArea" : !chatter ? "chatterArea" : "formArea").classList.remove("hide");
   return "";
 }
 export const MSG = {
