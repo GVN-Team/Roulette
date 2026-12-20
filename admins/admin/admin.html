@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 9;
+const LAYOUT_NEEDED = 10;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -630,7 +630,7 @@ function renderList(){
       try { await deleteDoc(doc(db,"entries",en.id)); entries = entries.filter(x => x.id !== en.id); renderList(); drawWheel(); syncFreeCount(); }
       catch(e){ $("listErr").textContent = errText(e); }
     };
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactCell(en.contact, en.receive, en.uid || en.id, en.name))));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:en.name}), sel, del, el("div",{className:"c"}, contactCell(en.contact, en.receive, en.uid || en.id, en.name), el("div", { className: "sub-t", textContent: "ロールの付与先: " + (en.roleTarget === "chatter" ? "Chatter" : "Discord") }))));
   });
 }
 
@@ -640,7 +640,7 @@ function renderHist(rows){
   if (!rows.length) box.append(el("div", {className:"sub-t", textContent:"まだ当選履歴はありません。"}));
   rows.forEach(r => {
     const t = r.createdAt?.toDate ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
-    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c"}, contactCell(r.contact, r.receive, r.uid || r.entryId, r.name))));
+    box.append(el("div", {className:"item"}, el("div",{className:"n",textContent:r.name}), el("div",{className:"sub-t",textContent:t}), el("div",{className:"c"}, contactCell(r.contact, r.receive, r.uid || r.entryId, r.name), el("div", { className: "sub-t", textContent: "ロールの付与先: " + (r.roleTarget === "chatter" ? "Chatter" : "Discord") }))));
   });
 }
 
@@ -714,7 +714,7 @@ $("spinBtn").onclick = async () => {
   const wl = el("div", {style:"margin-top:4px;font-size:16px"}, contactCell(win.e.contact, win.e.receive, win.e.uid || win.e.id, win.e.name));
   $("winnerLink").replaceChildren(wl);
   try {
-    await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, receive: win.e.receive || "tiktok", type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
+    await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, receive: win.e.receive || "tiktok", roleTarget: win.e.roleTarget || "discord", type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
     let dmNote = "";
     if (win.e.receive === "rouletter") {   // Rouletterを選んだ人には、保存してある当選メールを公式DMで自動送信
       try {
@@ -731,7 +731,8 @@ $("spinBtn").onclick = async () => {
     let roleNote = "";
     try {   // 設定してあれば、当選者にDiscordのロールを自動で付ける
       const sd = await getDoc(doc(db, "adminSettings", "winRole")), wr = sd.exists() ? sd.data() : null;
-      if (wr && wr.on && wr.roleId) {
+      if (wr && wr.on && wr.roleId && win.e.roleTarget === "chatter") roleNote = " ロールの付与先にChatterを選んだ人です。Chatterのロールは、まだ付けられません。";
+      else if (wr && wr.on && wr.roleId) {
         const res = await pushApi("/api/role/grant", { uid: win.e.uid || win.e.id });
         if (res.status === "granted") roleNote = " ロール「" + (wr.roleName || "") + "」を付けました" + (res.days > 0 ? "(" + res.days + "日後に外します)" : "") + "。";
         else if (res.status === "no_discord") roleNote = " Discordで認証していない人なので、ロールは付けていません。";
