@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 10;
+const LAYOUT_NEEDED = 12;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -162,7 +162,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", inbox: "お問い合わせ", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", memberwatch: "サーバー監視", blacklist: "ブラックリスト", inbox: "お問い合わせ", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -188,6 +188,8 @@ function showView(name){
   if (name === "inbox") loadInbox();
   if (name === "winmail") loadWinMail();
   if (name === "winrole") loadWinRole();
+  if (name === "memberwatch") loadMemberWatch();
+  if (name === "blacklist") loadBlacklist();
   closeMenu(); window.scrollTo(0, 0);
 }
 menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
@@ -291,6 +293,48 @@ function inqItem(r){
   wrap.append(head, body, ta, el("div", { className: "row", style: "margin-top:6px" }, send, del), msg);
   return wrap;
 }
+
+// ── ブラックリスト(Discordの連携を合計5回解除した人。Workerが登録する。誤りは、ここで外せる) ──
+async function loadBlacklist(){
+  say("blErr", "");
+  let rows;
+  try { rows = (await getDocs(collection(db, "blacklist"))).docs.map(d => ({ id: d.id, ...d.data() })).filter(r => r.kind === "discord"); }
+  catch(x){ return say("blErr", errText(x), "err"); }
+  rows.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+  $("blInfo").textContent = rows.length ? "登録 " + rows.length + "件" : "ブラックリストに登録された人は、いません。";
+  const box = $("blList"); box.replaceChildren();
+  rows.forEach(r => {
+    const when = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
+    const del = el("button", { className: "sub", textContent: "解除する" });
+    del.onclick = async () => {
+      if (!confirm("このDiscordアカウントを、ブラックリストから外します。連携解除の回数も0に戻ります。よろしいですか?")) return;
+      try {
+        const b = writeBatch(db);
+        b.delete(doc(db, "blacklist", "d_" + r.discordId)); if (r.uid) b.delete(doc(db, "blacklist", "u_" + r.uid)); b.delete(doc(db, "unlinkCounts", r.discordId));
+        await b.commit(); await loadBlacklist();
+      } catch(x){ say("blErr", errText(x), "err"); }
+    };
+    box.append(el("div", { className: "item" }, el("div", { className: "n", textContent: "Discord ID: " + r.discordId }), el("div", { className: "sub-t", textContent: "連携解除 " + (r.count || "") + "回 ・ 登録: " + when }), del));
+  });
+}
+
+// ── サーバー監視(Discordサーバーから抜けた人を、自動で追加し直す) ──
+async function loadMemberWatch(){
+  say("mwMsg", ""); $("mwStat").textContent = "";
+  try {
+    const d = await getDoc(doc(db, "adminSettings", "memberWatch")), v = d.exists() ? d.data() : {};
+    $("mwOn").checked = !!v.on; $("mwMax").value = v.maxRejoin || 3;
+    if (v.lastRun) $("mwStat").textContent = "最後の確認: " + v.lastRun.toDate().toLocaleString("ja-JP") + "(確認 " + (v.lastChecked || 0) + "人 / 追加し直し " + (v.lastRejoined || 0) + "人 / うまくいかなかった " + (v.lastFailed || 0) + "人)";
+    else if (v.on) $("mwStat").textContent = "まだ確認が行われていません(10分ごとに動きます)。";
+  } catch(x){ say("mwMsg", errText(x), "err"); }
+}
+$("mwSave").onclick = async () => {
+  const on = $("mwOn").checked, maxRejoin = Math.max(1, Math.min(10, parseInt($("mwMax").value, 10) || 3));
+  $("mwSave").disabled = true; say("mwMsg", "保存中…");
+  try { await setDoc(doc(db, "adminSettings", "memberWatch"), { on, maxRejoin }, { merge: true }); $("mwMax").value = maxRejoin; say("mwMsg", "保存しました。", "ok"); }
+  catch(x){ say("mwMsg", errText(x), "err"); console.error(x); }
+  $("mwSave").disabled = false;
+};
 
 // ── リンクのプレビュー: DMの文章にURLがあれば、タイトル・説明・画像を取って、DMに付ける ──
 async function previewOf(text){
