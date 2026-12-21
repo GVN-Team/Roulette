@@ -258,20 +258,46 @@ async function handleDeauthorized(env, discordId, stamp) {
   const put = (path, fields) => fetch(fsUrl(sa, path), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc(fields)) });
   const lr = await fetch(fsUrl(sa, "discordLinks/" + discordId), { headers: auth });
   const uid = lr.ok ? ((((await lr.json()).fields || {}).uid) || {}).stringValue || "" : "";   // このDiscordと結びついているサイトのアカウント
+  if (!uid) return;   // 結びついていないDiscord(連携アカウントの変更で外した人など)は、数えない
   const cr = await fetch(fsUrl(sa, "unlinkCounts/" + discordId), { headers: auth });
   const cf = cr.ok ? (await cr.json()).fields || {} : {};
   if (stamp && cf.lastEvent && cf.lastEvent.stringValue === stamp) return;   // 同じ通知が、2回届いたとき
-  const count = Number((cf.count && cf.count.stringValue) || "0") + 1;
+  const sr = await fetch(fsUrl(sa, "accountStatus/" + uid), { headers: auth });
+  const sf = sr.ok ? (await sr.json()).fields || {} : {};
+  // 違反点数: Discordのアカウントごとの回数と、サイトのアカウントごとの点数の、大きいほうに1を足す(連携アカウントを変えても、点数は引き継がれる)
+  const count = Math.max(Number((cf.count && cf.count.stringValue) || "0"), Number((sf.points && sf.points.stringValue) || "0")) + 1;
+  const blacklisted = count >= UNLINK_LIMIT;
   await put("unlinkCounts/" + discordId, { discordId, uid, count: String(count), lastEvent: stamp || "", lastAt: new Date() });
-  if (count >= UNLINK_LIMIT) {   // 合計5回: ブラックリスト(Discordのアカウントと、サイトのアカウントの両方)
+  await fetch(fsUrl(sa, "accountStatus/" + uid) + "?" + ["points", "limit", "blacklisted", "lastAt"].map((k) => "updateMask.fieldPaths=" + k).join("&"),
+    { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ points: String(count), limit: String(UNLINK_LIMIT), blacklisted: blacklisted ? "1" : "0", lastAt: new Date() })) });   // 本人が設定画面で見る「アカウントの状態」
+  if (blacklisted) {   // 5点: ブラックリスト(Discordのアカウントと、サイトのアカウントの両方)
     await put("blacklist/d_" + discordId, { kind: "discord", discordId, uid, count: String(count), createdAt: new Date() });
-    if (uid) await put("blacklist/u_" + uid, { kind: "uid", discordId, uid, count: String(count), createdAt: new Date() });
+    await put("blacklist/u_" + uid, { kind: "uid", discordId, uid, count: String(count), createdAt: new Date() });
   }
-  if (uid) {
-    await cancelEntries(sa, auth, uid);   // すべての応募を取り消し
-    await fetch(fsUrl(sa, "discordVerified/" + uid), { method: "DELETE", headers: auth });   // 認証を無効に(応募するには、やり直しが必要)
-    await fetch(fsUrl(sa, "discordTokens/" + uid), { method: "DELETE", headers: auth });     // 許可証も消す
-  }
+  await cancelEntries(sa, auth, uid);   // すべての応募を取り消し
+  await fetch(fsUrl(sa, "discordVerified/" + uid), { method: "DELETE", headers: auth });   // 認証を無効に(応募するには、やり直しが必要)
+  await fetch(fsUrl(sa, "discordTokens/" + uid), { method: "DELETE", headers: auth });     // 許可証も消す
+  const text = "### ⚠️Discordの連携が解除されました\n違反点数 " + count + "/" + UNLINK_LIMIT + "\nすべての応募を取り消しました。\n" + (blacklisted ? "違反点数が" + UNLINK_LIMIT + "/" + UNLINK_LIMIT + "に達したため、今後は応募できません。" : "違反点数が" + UNLINK_LIMIT + "/" + UNLINK_LIMIT + "になると、二度と応募できません。");
+  await fetch(fsBase(sa) + "/dms", { method: "POST", headers: auth, body: JSON.stringify(fsDoc({ uid, kind: "violation", text, createdAt: new Date() })) });   // 本人のDMに知らせる
+}
+
+// 連携アカウントの変更(本人が設定画面から)。いまの連携を外す(連携の解除=違反としては数えない。応募もそのまま)。新しいアカウントで、もう一度認証してもらう
+const CHANGE_COOLDOWN_MS = 3600000;
+async function changeLinkedAccount(sa, uid, kind) {
+  if (kind !== "discord" && kind !== "chatter") throw httpErr(400, "bad request");
+  const at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" };
+  if ((await fetch(fsUrl(sa, "blacklist/u_" + uid), { headers: auth })).ok) throw httpErr(403, "このアカウントでは、変更できません");
+  const st = await fetch(fsUrl(sa, "accountStatus/" + uid), { headers: auth });
+  const sf = st.ok ? (await st.json()).fields || {} : {};
+  const last = sf.lastChange && sf.lastChange.timestampValue ? Date.parse(sf.lastChange.timestampValue) : 0;
+  if (Date.now() - last < CHANGE_COOLDOWN_MS) throw httpErr(429, "連携アカウントの変更は、1時間に1回までです。しばらくしてから、お試しください。");
+  const vr = await fetch(fsUrl(sa, kind + "Verified/" + uid), { headers: auth });
+  const id = vr.ok ? (((await vr.json()).fields || {})[kind + "Id"] || {}).stringValue || "" : "";
+  if (id) await fetch(fsUrl(sa, kind + "Links/" + id), { method: "DELETE", headers: auth });   // そのアカウントは、ほかの人が使えるようになる(違反の回数は、消えない)
+  await fetch(fsUrl(sa, kind + "Verified/" + uid), { method: "DELETE", headers: auth });
+  if (kind === "discord") await fetch(fsUrl(sa, "discordTokens/" + uid), { method: "DELETE", headers: auth });
+  await fetch(fsUrl(sa, "accountStatus/" + uid) + "?updateMask.fieldPaths=lastChange", { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ lastChange: new Date() })) });
+  return { ok: true };
 }
 
 // ── サーバーの見張り: Discord認証した人がサーバーから抜けていないか確認し、抜けていたら、本人が許可した guilds.join で参加し直させる ──
@@ -285,43 +311,45 @@ async function saveDiscordToken(sa, uid, discordId, refreshToken) {
   if (!r.ok) throw new Error("discordTokens 保存失敗(" + r.status + ")");
 }
 async function watchMembers(env) {
-  if (!env.FIREBASE_SERVICE_ACCOUNT || !env.DISCORD_BOT_TOKEN || !env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return;
+  if (!env.FIREBASE_SERVICE_ACCOUNT || !env.DISCORD_BOT_TOKEN || !env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return { enabled: false, reason: "必要な設定が足りません(DISCORD_BOT_TOKEN・DISCORD_CLIENT_ID・DISCORD_CLIENT_SECRET)" };
   const sa = loadServiceAccount(env), at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" };
   const sr = await fetch(fsUrl(sa, "adminSettings/memberWatch"), { headers: auth });
-  if (!sr.ok) return;
+  if (!sr.ok) return { enabled: false, reason: "「サーバー監視」の設定が、まだ保存されていません(画面で、オンにして保存してください)" };
   const sf = (await sr.json()).fields || {};
-  if (!(sf.on && sf.on.booleanValue === true)) return;
+  if (!(sf.on && sf.on.booleanValue === true)) return { enabled: false, reason: "「サーバー監視」が、オフです" };
   const maxRejoin = Math.max(1, Math.min(10, Number((sf.maxRejoin && (sf.maxRejoin.integerValue ?? sf.maxRejoin.doubleValue)) || 3)));
   const qr = await fetch(fsBase(sa) + ":runQuery", { method: "POST", headers: auth,
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "discordTokens" }], orderBy: [{ field: { fieldPath: "lastCheck" }, direction: "ASCENDING" }], limit: WATCH_BATCH } }) });   // いちばん長く確認していない人から
-  if (!qr.ok) { console.error("discordTokens query", qr.status); return; }
-  let checked = 0, rejoined = 0, failed = 0;
-  for (const row of await qr.json()) {
-    const d = row.document; if (!d) continue;
-    const g = d.fields || {}, str = (k) => (g[k] && g[k].stringValue) || "";
-    if (str("state") !== "ok") continue;   // 追加し直せない人は、見張らない
+  if (!qr.ok) { console.error("discordTokens query", qr.status); return { enabled: true, checked: 0, rejoined: 0, failed: 0, notes: ["見張る人の一覧を取得できませんでした(" + qr.status + ")"] }; }
+  let checked = 0, rejoined = 0, failed = 0; const notes = [], tail = (id) => "…" + String(id).slice(-4), docs = (await qr.json()).filter((r) => r.document);
+  if (!docs.length) notes.push("見張る人が、まだいません。認証したときに許可証が保存された人だけが、対象です(この機能を入れたあとに、Discord認証をした人)");
+  for (const row of docs) {
+    const d = row.document;
+    const g = d.fields || {}, str = (k) => (g[k] && g[k].stringValue) || "", who = tail(str("discordId"));
+    if (str("state") !== "ok") { notes.push(who + ": 見張り対象外(" + str("state") + ")"); continue; }   // 追加し直せない人は、見張らない
     const docUrl = "https://firestore.googleapis.com/v1/" + d.name;
     const save = (fields) => fetch(docUrl + "?" + Object.keys(fields).map((k) => "updateMask.fieldPaths=" + k).join("&"), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc(fields)) });
     const stop = (state) => save({ state, lastCheck: WATCH_FAR });
     checked++;
     try {
       const mr = await fetch("https://discord.com/api/guilds/" + GUILD_ID + "/members/" + str("discordId"), { headers: { Authorization: "Bot " + env.DISCORD_BOT_TOKEN } });
-      if (mr.status === 200) { await save({ lastCheck: new Date() }); continue; }
-      if (mr.status !== 404) { failed++; await save({ lastCheck: new Date() }); continue; }   // 一時的なエラーなど: 次の回にもう一度
+      if (mr.status === 200) { notes.push(who + ": サーバーにいます"); await save({ lastCheck: new Date() }); continue; }
+      if (mr.status !== 404) { failed++; notes.push(who + ": 確認できませんでした(Discordのエラー " + mr.status + ")"); await save({ lastCheck: new Date() }); continue; }   // 一時的なエラーなど: 次の回にもう一度
       const n = Number(str("rejoins") || "0");
-      if (n >= maxRejoin) { await stop("limit"); continue; }   // 上限まで追加し直したので、もう引き戻さない
+      if (n >= maxRejoin) { notes.push(who + ": 抜けています。上限(" + maxRejoin + "回)に達したため、追加し直しません"); await stop("limit"); continue; }   // 上限まで追加し直したので、もう引き戻さない
       const rr = await fetch("https://discord.com/api/oauth2/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "refresh_token", refresh_token: str("refreshToken") }) });
       const nt = await rr.json().catch(() => ({}));
-      if (!rr.ok || !nt.access_token) { await stop("revoked"); continue; }   // 本人が許可を取り消した
+      if (!rr.ok || !nt.access_token) { notes.push(who + ": 抜けています。許可が取り消されているため、追加し直せません"); await stop("revoked"); continue; }   // 本人が許可を取り消した
       const jr = await fetch("https://discord.com/api/guilds/" + GUILD_ID + "/members/" + str("discordId"), { method: "PUT",
         headers: { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ access_token: nt.access_token }) });
-      if (jr.status === 201 || jr.status === 204) { rejoined++; await save({ refreshToken: nt.refresh_token || str("refreshToken"), rejoins: String(n + 1), lastCheck: new Date(), lastRejoin: new Date() }); }
-      else { console.error("rejoin failed", jr.status); failed++; await stop("blocked"); }   // BANされている、など
-    } catch (e) { failed++; console.error("watchMembers", e && e.message); }
+      if (jr.status === 201 || jr.status === 204) { rejoined++; notes.push(who + ": 抜けていたので、追加し直しました"); await save({ refreshToken: nt.refresh_token || str("refreshToken"), rejoins: String(n + 1), lastCheck: new Date(), lastRejoin: new Date() }); }
+      else { console.error("rejoin failed", jr.status); failed++; notes.push(who + ": 追加し直せませんでした(Discordのエラー " + jr.status + "。BANされている、など)"); await stop("blocked"); }
+    } catch (e) { failed++; notes.push(who + ": エラー(" + (e && e.message) + ")"); console.error("watchMembers", e && e.message); }
   }
   await fetch(fsUrl(sa, "adminSettings/memberWatch") + "?updateMask.fieldPaths=lastRun&updateMask.fieldPaths=lastChecked&updateMask.fieldPaths=lastRejoined&updateMask.fieldPaths=lastFailed",
     { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ lastRun: new Date(), lastChecked: String(checked), lastRejoined: String(rejoined), lastFailed: String(failed) })) });
+  return { enabled: true, checked, rejoined, failed, notes };
 }
 
 // ── リンクのプレビュー(タイトル・説明・画像)の取得。管理者だけが呼べる ──
@@ -453,6 +481,30 @@ export default {
           if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
         }
         return new Response(null, { status: 204 });   // 接続確認(PING)にも、これで答える
+      }
+      // ── サーバー監視の確認(管理者のみ): 状態の一覧・いますぐ1回確認 ──
+      if (url.pathname === "/api/watch/status" && request.method === "POST") {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env); await requireAdmin(request, sa);
+        const at = await firestoreToken(sa);
+        const qr = await fetch(fsBase(sa) + ":runQuery", { method: "POST", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" },
+          body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "discordTokens" }], select: { fields: [{ fieldPath: "state" }] }, limit: 1000 } }) });
+        if (!qr.ok) return json({ error: "一覧を取得できませんでした(" + qr.status + ")" }, 502, origin);
+        const c = { total: 0, ok: 0, limit: 0, revoked: 0, blocked: 0 };
+        for (const row of await qr.json()) { if (!row.document) continue; c.total++; const s = ((row.document.fields || {}).state || {}).stringValue || "ok"; if (s in c) c[s]++; }
+        return json(c, 200, origin);
+      }
+      if (url.pathname === "/api/watch/run" && request.method === "POST") {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        await requireAdmin(request, loadServiceAccount(env));
+        return json(await watchMembers(env), 200, origin);
+      }
+      // ── 連携アカウントの変更(本人) ──
+      if (url.pathname === "/api/account/unlink" && request.method === "POST") {
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env), b = await request.json().catch(() => ({}));
+        const uid = await verifyIdToken(sa, b.idToken);
+        return json(await changeLinkedAccount(sa, uid, b.kind), 200, origin);
       }
       // ── 管理者ログイン ──
       if (url.pathname === "/api/admin-login" && request.method === "POST") {
