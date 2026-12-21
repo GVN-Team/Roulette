@@ -1,4 +1,4 @@
-# 認証bot(verify-bot)
+# 認証bot(verify)
 
 `/verify role:(ロール)` で「認証」パネルを設置し、ボタンを押した人にそのロールを付与するbot。
 Cloudflare Worker で動く。**Roulette GVN の Worker(roulette-api)とは別のWorker・別のDiscordアプリ**。
@@ -12,13 +12,13 @@ Worker には保存先が無く、再デプロイしても、前に設置した�
 1. Developer Portal で「New Application」を作る(名前は自由)。
 2. 「General Information」の **Application ID** と **Public Key** を控える。
 3. 「Bot」タブで「Reset Token」→ トークンを控える(人に見せない)。
-4. このフォルダを、新しいCloudflare Worker(名前 `verify-bot`)としてデプロイ。
+4. このフォルダを、新しいCloudflare Worker(名前 `verify`)としてデプロイ。
 5. Workerの「変数とシークレット」に追加:
    - 変数: `DISCORD_APP_ID`(= Application ID)、`DISCORD_PUBLIC_KEY`(= Public Key)
    - シークレット: `DISCORD_BOT_TOKEN`、`SETUP_KEY`(好きな合言葉)
 6. Developer Portal の「General Information」→ **Interactions Endpoint URL** に
-   `https://verify-bot.○○.workers.dev/interactions` を入れて保存(接続確認が通れば成功)。
-7. コマンドを登録(ブラウザで1回開く): `https://verify-bot.○○.workers.dev/register?key=SETUP_KEY`
+   `https://verify.○○.workers.dev/interactions` を入れて保存(接続確認が通れば成功)。
+7. コマンドを登録(ブラウザで1回開く): `https://verify.○○.workers.dev/register?key=SETUP_KEY`
    → `200` と出れば成功。
 8. サーバーに追加(権限は「ロールの管理」だけ):
    `https://discord.com/oauth2/authorize?client_id=Application ID&permissions=268435456&integration_type=0&scope=bot%20applications.commands`
