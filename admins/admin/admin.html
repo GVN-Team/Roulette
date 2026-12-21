@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 12;
+const LAYOUT_NEEDED = 13;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -294,6 +294,16 @@ function inqItem(r){
   return wrap;
 }
 
+$("mwRun").onclick = async () => {   // いますぐ1回確認して、結果の詳しい内容を出す(原因を調べるため)
+  const btn = $("mwRun"); btn.disabled = true; $("mwNotes").textContent = "確認中…";
+  try {
+    const r = await pushApi("/api/watch/run", {});
+    $("mwNotes").textContent = r.enabled === false ? "動いていません: " + (r.reason || "") : "確認 " + r.checked + "人 / 追加し直し " + r.rejoined + "人 / うまくいかなかった " + r.failed + "人\n" + (r.notes || []).join("\n");
+    loadMemberWatch();
+  } catch(x){ $("mwNotes").textContent = "実行できませんでした: " + errText(x); }
+  btn.disabled = false;
+};
+
 // ── ブラックリスト(Discordの連携を合計5回解除した人。Workerが登録する。誤りは、ここで外せる) ──
 async function loadBlacklist(){
   say("blErr", "");
@@ -327,6 +337,8 @@ async function loadMemberWatch(){
     if (v.lastRun) $("mwStat").textContent = "最後の確認: " + v.lastRun.toDate().toLocaleString("ja-JP") + "(確認 " + (v.lastChecked || 0) + "人 / 追加し直し " + (v.lastRejoined || 0) + "人 / うまくいかなかった " + (v.lastFailed || 0) + "人)";
     else if (v.on) $("mwStat").textContent = "まだ確認が行われていません(10分ごとに動きます)。";
   } catch(x){ say("mwMsg", errText(x), "err"); }
+  try { const c = await pushApi("/api/watch/status", {}); $("mwCount").textContent = "見張り対象(許可証がある人): " + c.ok + "人 / 追加し直せない人: 許可を取り消した " + c.revoked + "人・上限に達した " + c.limit + "人・追加できなかった " + c.blocked + "人"; }
+  catch(x){ $("mwCount").textContent = "見張り対象の数を取得できませんでした: " + errText(x); }
 }
 $("mwSave").onclick = async () => {
   const on = $("mwOn").checked, maxRejoin = Math.max(1, Math.min(10, parseInt($("mwMax").value, 10) || 3));
