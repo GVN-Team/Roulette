@@ -32,6 +32,11 @@ h2{font-size:18px;margin:0 0 10px}
 .lead{color:var(--sub);margin:0 0 20px}
 .boot{padding:56px 16px;text-align:center;color:var(--sub);font-weight:700;min-height:40vh}
 .brand{display:flex;align-items:center;gap:12px;margin:8px 0 14px}
+.brand>div{flex:1;min-width:0}
+.set-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.set-row b{font-size:14px;text-align:right;overflow-wrap:anywhere}
+.set-btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.vio{background:rgba(229,72,77,.14);border:1px solid #e5484d;color:var(--text);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px}
 .brand img{width:42px;height:42px;flex:none}
 .brand h1{margin:0;line-height:1.1;color:var(--text);letter-spacing:.01em}
 .brand .kana{font-size:12px;color:var(--sub);letter-spacing:.12em}
@@ -52,7 +57,7 @@ button:disabled{opacity:.5;cursor:default}
 .hide{display:none}
 .price{color:var(--gold);font-weight:900}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
-.brand .qrbtn{margin:0 0 0 auto;width:44px;height:44px;padding:0;flex:none;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--text);display:flex;align-items:center;justify-content:center}
+.brand .qrbtn{margin:0;width:44px;height:44px;padding:0;flex:none;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--text);display:flex;align-items:center;justify-content:center}
 .brand .qrbtn svg{width:22px;height:22px}
 .qr-back{position:fixed;inset:0;background:rgba(5,4,12,.88);z-index:30}
 .dm-sheet{text-align:left}.dm-h{margin:16px 0 8px;font-size:15px}
@@ -393,6 +398,47 @@ function paintDm(){
     box.append(d);
   }
 }
+// ── 設定(アカウントの状態・連携アカウントの変更) ──
+let acct = { points: 0, blacklisted: false };
+function paintBanner(){
+  const b = $("vioBanner");
+  if (acct.blacklisted) { b.textContent = "⚠️ このアカウントは、応募できません(違反点数 " + acct.points + "/5)。"; b.classList.remove("hide"); }
+  else if (acct.points > 0) { b.textContent = "⚠️ 違反点数 " + acct.points + "/5(Discordの連携を解除すると、1点増えます。5/5になると、二度と応募できません)"; b.classList.remove("hide"); }
+  else b.classList.add("hide");
+}
+async function loadAccountStatus(user){
+  try { const d = await withTimeout(getDoc(doc(db, "accountStatus", user.uid)), 8000), v = d.exists() ? d.data() : {}; acct = { points: Number(v.points || 0), blacklisted: v.blacklisted === "1" }; }
+  catch(e){ console.error(e); }
+  paintBanner();
+}
+function setOpen(o){ $("setBack").classList.toggle("hide", !o); $("setSheet").classList.toggle("hide", !o); document.body.style.overflow = o ? "hidden" : ""; }
+async function paintSettings(user){
+  $("setMsg").textContent = "";
+  $("setStatus").textContent = acct.blacklisted ? "利用停止(違反点数 " + acct.points + "/5)" : "違反点数 " + acct.points + "/5";
+  $("setStatusNote").textContent = acct.blacklisted ? "違反点数が5/5に達したため、応募できません。" : "Discordの連携を解除すると、すべての応募が取り消され、違反点数が1点増えます。5/5になると、二度と応募できません。";
+  for (const [k, id] of [["discord", "setDiscord"], ["chatter", "setChatter"]]) {
+    $(id).textContent = "確認中…";
+    try { const d = await withTimeout(getDoc(doc(db, k + "Verified", user.uid)), 8000); $(id).textContent = d.exists() ? ((d.data().username || "連携中") + "(連携中)") : "未連携"; }
+    catch(e){ $(id).textContent = "読み込めませんでした"; }
+  }
+}
+$("setBtn").onclick = () => { setOpen(true); if (auth.currentUser) paintSettings(auth.currentUser); };
+$("setClose").onclick = $("setBack").onclick = () => setOpen(false);
+async function changeAccount(kind, label){
+  const user = auth.currentUser, msg = $("setMsg"); if (!user) return;
+  if (!confirm(label + "の連携アカウントを変更します。いまの連携を外して、新しいアカウントで、もう一度認証してもらいます。応募と違反点数は、そのままです。よろしいですか?")) return;
+  msg.className = "msg"; msg.textContent = "変更中…";
+  try {
+    const r = await fetch(API_URL + "/api/account/unlink", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: await user.getIdToken(), kind }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("エラー(" + r.status + ")"));
+    location.reload();   // 認証の画面に戻る
+  } catch(e){ msg.className = "msg err"; msg.textContent = "変更できませんでした: " + e.message; }
+}
+$("setDiscordChange").onclick = () => changeAccount("discord", "Discord");
+$("setChatterChange").onclick = () => changeAccount("chatter", "Chatter");
+$("setDiscordRe").onclick = () => { setOpen(false); startAuth("discord", "setDiscordRe", "Discord"); };
+
 // 前回の内容を端末に残しておき、開いた瞬間に出す(裏で最新を取り直す)
 const dmCacheKey = uid => "dmCache:" + uid;
 function dmFromCache(uid){ try { const j = JSON.parse(localStorage.getItem(dmCacheKey(uid)) || "null"); if (Array.isArray(j)) return j; } catch(e){} return null; }
@@ -445,10 +491,10 @@ $("inqSend").onclick = async () => {
   btn.disabled = false;
 };
 // 封筒ボタンは、DMの読み込みを待たずに、すぐ出す(前回ログインしていた端末なら、ページを開いた瞬間から出す)
-try { const h = localStorage.getItem("dmHint"); if (h) { dmBtn.classList.remove("hide"); const c = dmFromCache(h); if (c) { dms = c; dmState = "ok"; paintDm(); } } } catch(e){}
+try { const h = localStorage.getItem("dmHint"); if (h) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); const c = dmFromCache(h); if (c) { dms = c; dmState = "ok"; paintDm(); } } } catch(e){}
 onAuthStateChanged(auth, user => {
-  if (user) { dmBtn.classList.remove("hide"); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); linkPushToUser(API_URL); }
-  else { dms = []; dmState = "loading"; dmBtn.classList.add("hide"); dmOpen(false); try { localStorage.removeItem("dmHint"); } catch(e){} }
+  if (user) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); loadAccountStatus(user); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); linkPushToUser(API_URL); }
+  else { dms = []; dmState = "loading"; dmBtn.classList.add("hide"); dmOpen(false); $("setBtn").classList.add("hide"); setOpen(false); acct = { points: 0, blacklisted: false }; paintBanner(); try { localStorage.removeItem("dmHint"); } catch(e){} }
 });
 
 onAuthStateChanged(auth, async user => {

@@ -13,7 +13,7 @@ export function showLoading(el){
 }
 
 // この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
-export const LAYOUT_VERSION = 12;
+export const LAYOUT_VERSION = 13;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -21,6 +21,7 @@ export const ICONS = {
   edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
   trash: svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   mail: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'),
   qr: svg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M6 6h1M17 6h1M6 17h1M14 14h3v3M20 14v1M14 20h1M17 20h4v1M20 17v1"/>'),
   download: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
@@ -33,7 +34,7 @@ function mount(html){
 
 export function buildPublic(){
   mount(`
-<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div><button class="qrbtn hide" id="dmBtn" aria-label="DMとお問い合わせ">${ICONS.mail}<span class="dmbadge hide" id="dmBadge"></span></button><button class="qrbtn" id="qrBtn" aria-label="QRコードを表示" aria-haspopup="dialog">${ICONS.qr}</button></header>
+<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div><button class="qrbtn hide" id="setBtn" aria-label="設定">${ICONS.gear}</button><button class="qrbtn hide" id="dmBtn" aria-label="DMとお問い合わせ">${ICONS.mail}<span class="dmbadge hide" id="dmBadge"></span></button><button class="qrbtn" id="qrBtn" aria-label="QRコードを表示" aria-haspopup="dialog">${ICONS.qr}</button></header>
 
 <div class="qr-back hide" id="qrBack"></div>
 <div class="qr-sheet hide" id="qrSheet" role="dialog" aria-modal="true" aria-labelledby="qrTitle">
@@ -52,6 +53,23 @@ export function buildPublic(){
 <textarea id="inqText" maxlength="1000" placeholder="運営への質問・ご要望(1000文字まで)" style="min-height:90px"></textarea>
 <button id="inqSend" style="margin-top:8px">送信する</button>
 <div class="msg" id="inqMsg"></div>
+</div>
+
+<div id="vioBanner" class="vio hide"></div>
+<div class="qr-back hide" id="setBack"></div>
+<div class="qr-sheet dm-sheet hide" id="setSheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+<div class="qr-head"><b id="setTitle">設定</b><button class="sub" id="setClose" aria-label="閉じる">✕</button></div>
+<h3 class="dm-h">アカウント</h3>
+<div class="set-row"><span>アカウントの状態</span><b id="setStatus">読み込み中…</b></div>
+<div class="sub-t" id="setStatusNote" style="margin:6px 0 12px"></div>
+<div class="set-row"><span>Discord</span><b id="setDiscord">-</b></div>
+<div class="set-btns"><button class="sub" id="setDiscordChange">連携アカウントを変更</button><button class="sub" id="setDiscordRe">再認証</button></div>
+<div class="set-row"><span>Chatter</span><b id="setChatter">-</b></div>
+<div class="set-btns"><button class="sub" id="setChatterChange">連携アカウントを変更</button></div>
+<div class="sub-t">変更しても、応募と違反点数はそのままです。変更は、1時間に1回までです。「再認証」は、サーバーに参加し直せるように、Discordの許可を取り直します。</div>
+<div class="msg" id="setMsg"></div>
+<h3 class="dm-h">そのほか</h3>
+<a href="/terms.html" target="_blank" rel="noopener">規約</a>
 </div>
 
 <section class="box" id="eventBox">
@@ -272,6 +290,9 @@ export function buildAdmin(){
 <button id="mwSave">保存する</button>
 <div class="msg" id="mwMsg"></div>
 <div class="sub-t" id="mwStat" style="margin-top:8px"></div>
+<div class="sub-t" id="mwCount" style="margin-top:4px"></div>
+<button class="sub" id="mwRun" style="margin-top:8px">今すぐ確認する</button>
+<div class="sub-t" id="mwNotes" style="margin-top:8px;white-space:pre-wrap"></div>
 </section>
 
 <section class="box view hide" id="view-winrole">
