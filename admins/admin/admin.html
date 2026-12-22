@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 13;
+const LAYOUT_NEEDED = 14;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
