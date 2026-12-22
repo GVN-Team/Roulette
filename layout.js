@@ -13,7 +13,11 @@ export function showLoading(el){
 }
 
 // この版の番号。管理画面(admin.html)と合っているか、起動時に確認する(片方だけ古いままだと、すぐ分かるように)
-export const LAYOUT_VERSION = 13;
+// サービスのアイコン(Discordは、形を確かめたもの。Chatterは、/chatter-icon.png)
+const DISCORD_ICON = '<svg class="svc-ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#5865F2"/><g transform="translate(3 3.3) scale(.75)" fill="#fff"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.4-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></g></svg>';
+const CHATTER_ICON = '<img class="svc-ico" src="/chatter-icon.png" alt="">';
+const DISCORD_ICON_L = DISCORD_ICON.replace('class="svc-ico"', 'width="36" height="36" style="flex:none;border-radius:9px"');
+export const LAYOUT_VERSION = 14;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -45,31 +49,33 @@ export function buildPublic(){
 <div class="msg" id="qrMsg"></div>
 </div>
 
-<div class="qr-back hide" id="dmBack"></div>
-<div class="qr-sheet dm-sheet hide" id="dmSheet" role="dialog" aria-modal="true" aria-labelledby="dmTitle">
-<div class="qr-head"><b id="dmTitle">DM</b><button class="sub" id="dmClose" aria-label="閉じる">✕</button></div>
+<div id="vioBanner" class="vio hide"></div>
+<div class="screen hide" id="dmSheet" role="dialog" aria-modal="true" aria-labelledby="dmTitle">
+<div class="screen-bar"><button class="sub" id="dmClose" aria-label="戻る">← 戻る</button><b id="dmTitle">公式DM</b></div>
+<div class="screen-body">
 <div id="dmList"></div>
 <h3 class="dm-h">お問い合わせ</h3>
-<textarea id="inqText" maxlength="1000" placeholder="運営への質問・ご要望(1000文字まで)" style="min-height:90px"></textarea>
+<textarea id="inqText" maxlength="1000" placeholder="運営への質問・ご要望(1000文字まで)" style="min-height:110px"></textarea>
 <button id="inqSend" style="margin-top:8px">送信する</button>
 <div class="msg" id="inqMsg"></div>
 </div>
-
-<div id="vioBanner" class="vio hide"></div>
-<div class="qr-back hide" id="setBack"></div>
-<div class="qr-sheet dm-sheet hide" id="setSheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
-<div class="qr-head"><b id="setTitle">設定</b><button class="sub" id="setClose" aria-label="閉じる">✕</button></div>
+</div>
+<div class="screen hide" id="setSheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+<div class="screen-bar"><button class="sub" id="setClose" aria-label="戻る">← 戻る</button><b id="setTitle">設定</b></div>
+<div class="screen-body">
 <h3 class="dm-h">アカウント</h3>
 <div class="set-row"><span>アカウントの状態</span><b id="setStatus">読み込み中…</b></div>
 <div class="sub-t" id="setStatusNote" style="margin:6px 0 12px"></div>
-<div class="set-row"><span>Discord</span><b id="setDiscord">-</b></div>
+<div class="set-row"><span class="set-name">${DISCORD_ICON}Discord</span><b id="setDiscord">-</b></div>
 <div class="set-btns"><button class="sub" id="setDiscordChange">連携アカウントを変更</button><button class="sub" id="setDiscordRe">再認証</button></div>
-<div class="set-row"><span>Chatter</span><b id="setChatter">-</b></div>
+<div class="set-row"><span class="set-name">${CHATTER_ICON}Chatter</span><b id="setChatter">-</b></div>
 <div class="set-btns"><button class="sub" id="setChatterChange">連携アカウントを変更</button></div>
-<div class="sub-t">変更しても、応募と違反点数はそのままです。変更は、1時間に1回までです。「再認証」は、サーバーに参加し直せるように、Discordの許可を取り直します。</div>
+<div class="set-row"><span>サーバーへの自動参加</span><b id="setRejoin">-</b></div>
+<div class="sub-t" style="margin-top:6px">変更しても、応募と違反点数はそのままです。変更は、1時間に1回までです。「再認証」は、サーバーから抜けたときに参加し直せるように、Discordの許可を取り直します。</div>
 <div class="msg" id="setMsg"></div>
 <h3 class="dm-h">そのほか</h3>
 <a href="/terms.html" target="_blank" rel="noopener">規約</a>
+</div>
 </div>
 
 <section class="box" id="eventBox">
@@ -114,7 +120,7 @@ export function buildPublic(){
 <section class="box hide" id="formBox">
 <div class="row"><span id="who" style="color:var(--sub);font-size:14px"></span><button class="sub" id="logoutBtn">ログアウト</button></div>
 <div id="discordArea" class="hide">
-<p style="margin:14px 0 4px;font-weight:700">認証 1/2:Discordで認証してください</p>
+<div style="display:flex;align-items:center;gap:10px;margin-top:14px">${DISCORD_ICON_L}<p style="margin:0;font-weight:700">認証 1/2:Discordで認証してください</p></div>
 <small>指定のDiscordサーバーに参加しているか確認します。</small>
 <button id="discordBtn">Discordで認証する</button>
 <small>サーバーに参加していない場合は自動で参加されます(応募の期間中にサーバーから抜けた場合も、自動で参加し直します)</small>

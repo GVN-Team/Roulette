@@ -71,7 +71,15 @@ button:disabled{opacity:.5;cursor:default}
 .dm-quote{display:flex;gap:6px;align-items:flex-start;opacity:.55;font-size:13px;white-space:normal;margin:0 0 6px;padding:0 0 6px;border-bottom:1px dashed var(--line)}
 .dm-quote span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.dm-item small{display:block;color:var(--sub);margin-bottom:4px}
 .dmbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;line-height:18px;text-align:center}
-.brand #dmBtn{position:relative}.brand #dmBtn.hide{display:none}.brand #dmBtn:not(.hide)+.qrbtn{margin-left:8px}
+.brand #dmBtn{position:relative}.brand .qrbtn.hide{display:none}
+.screen{position:fixed;inset:0;z-index:60;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:env(safe-area-inset-bottom,0px)}
+.screen-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.screen-bar b{font-size:17px}
+.screen-body{max-width:640px;margin:0 auto;padding:14px 16px 48px}
+.screen .dm-item{font-size:15px;line-height:1.75;padding:12px 14px;border-radius:14px;margin:0 0 10px}
+.screen .dm-item small{font-size:12px}
+.svc-ico{width:22px;height:22px;border-radius:5px;flex:none;vertical-align:middle;object-fit:cover}
+.set-name{display:inline-flex;align-items:center;gap:8px}
 .qr-sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,380px);max-height:92vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px 18px;z-index:40;text-align:center}
 .qr-head{display:flex;align-items:center;justify-content:space-between;font-size:17px}
 .qrbox{background:#fff;border-radius:12px;padding:8px;margin:10px auto 8px;width:min(100%,320px);aspect-ratio:1/1}
@@ -411,9 +419,10 @@ async function loadAccountStatus(user){
   catch(e){ console.error(e); }
   paintBanner();
 }
-function setOpen(o){ $("setBack").classList.toggle("hide", !o); $("setSheet").classList.toggle("hide", !o); document.body.style.overflow = o ? "hidden" : ""; }
+function setOpen(o){ $("setSheet").classList.toggle("hide", !o); document.body.style.overflow = o ? "hidden" : ""; if (o) $("setSheet").scrollTop = 0; }
 async function paintSettings(user){
   $("setMsg").textContent = "";
+  $("setRejoin").textContent = "確認中…"; checkRejoin(user).then(st => { $("setRejoin").textContent = REJOIN_TEXT[st] || st; });
   $("setStatus").textContent = acct.blacklisted ? "利用停止(違反点数 " + acct.points + "/5)" : "違反点数 " + acct.points + "/5";
   $("setStatusNote").textContent = acct.blacklisted ? "違反点数が5/5に達したため、応募できません。" : "Discordの連携を解除すると、すべての応募が取り消され、違反点数が1点増えます。5/5になると、二度と応募できません。";
   for (const [k, id] of [["discord", "setDiscord"], ["chatter", "setChatter"]]) {
@@ -423,7 +432,7 @@ async function paintSettings(user){
   }
 }
 $("setBtn").onclick = () => { setOpen(true); if (auth.currentUser) paintSettings(auth.currentUser); };
-$("setClose").onclick = $("setBack").onclick = () => setOpen(false);
+$("setClose").onclick = () => setOpen(false);
 async function changeAccount(kind, label){
   const user = auth.currentUser, msg = $("setMsg"); if (!user) return;
   if (!confirm(label + "の連携アカウントを変更します。いまの連携を外して、新しいアカウントで、もう一度認証してもらいます。応募と違反点数は、そのままです。よろしいですか?")) return;
@@ -438,6 +447,16 @@ async function changeAccount(kind, label){
 $("setDiscordChange").onclick = () => changeAccount("discord", "Discord");
 $("setChatterChange").onclick = () => changeAccount("chatter", "Chatter");
 $("setDiscordRe").onclick = () => { setOpen(false); startAuth("discord", "setDiscordRe", "Discord"); };
+// サーバーから抜けていたら、その場で参加し直させる(10分ごとの見張りを待たない)。サイトを開いたとき(1回)と、設定を開いたときに確認
+const REJOIN_TEXT = { in: "サーバーにいます(見張り中)", rejoined: "抜けていたので、参加し直しました", no_token: "未設定(「再認証」を押してください)", off: "オフ(運営が止めています)", limit: "上限まで参加し直したため、停止中です", revoked: "許可が取り消されています(「再認証」が必要です)", blocked: "参加し直せません(BANなど)", error: "確認できませんでした" };
+async function checkRejoin(user){
+  try {
+    const r = await fetch(API_URL + "/api/account/rejoin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: await user.getIdToken() }) });
+    const j = await r.json().catch(() => ({}));
+    return j.status || "error";
+  } catch(e){ return "error"; }
+}
+function autoRejoin(user){ try { if (sessionStorage.getItem("rejoinDone")) return; sessionStorage.setItem("rejoinDone", "1"); } catch(e){} checkRejoin(user); }
 
 // 前回の内容を端末に残しておき、開いた瞬間に出す(裏で最新を取り直す)
 const dmCacheKey = uid => "dmCache:" + uid;
@@ -462,7 +481,7 @@ async function loadDm(user){
     dmState = "ok"; saveDmCache(user.uid); paintDm();
   } catch(e){ console.error(e); if (!dms.length) dmState = "err"; paintDm(); }
 }
-function dmOpen(open){ $("dmBack").classList.toggle("hide", !open); $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; }
+function dmOpen(open){ $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; if (open) $("dmSheet").scrollTop = 0; }
 dmBtn.onclick = async () => {
   dmOpen(true); $("inqMsg").textContent = "";
   const unread = dms.filter(m => !isRead(m));
@@ -471,7 +490,7 @@ dmBtn.onclick = async () => {
   unread.forEach(m => { if (!m.ann) m.read = true; }); setAnnSeen(Math.max(annSeen(), annMax())); dmBadge.classList.add("hide");
   if (auth.currentUser) saveDmCache(auth.currentUser.uid);
 };
-$("dmClose").onclick = $("dmBack").onclick = () => { dmOpen(false); paintDm(); };
+$("dmClose").onclick = () => { dmOpen(false); paintDm(); };
 $("inqSend").onclick = async () => {
   const user = auth.currentUser, text = $("inqText").value.trim(), msg = $("inqMsg"), btn = $("inqSend");
   const say2 = (t, k) => { msg.textContent = t; msg.className = "msg " + (k || ""); };
@@ -493,7 +512,7 @@ $("inqSend").onclick = async () => {
 // 封筒ボタンは、DMの読み込みを待たずに、すぐ出す(前回ログインしていた端末なら、ページを開いた瞬間から出す)
 try { const h = localStorage.getItem("dmHint"); if (h) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); const c = dmFromCache(h); if (c) { dms = c; dmState = "ok"; paintDm(); } } } catch(e){}
 onAuthStateChanged(auth, user => {
-  if (user) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); loadAccountStatus(user); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); linkPushToUser(API_URL); }
+  if (user) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); loadAccountStatus(user); autoRejoin(user); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); linkPushToUser(API_URL); }
   else { dms = []; dmState = "loading"; dmBtn.classList.add("hide"); dmOpen(false); $("setBtn").classList.add("hide"); setOpen(false); acct = { points: 0, blacklisted: false }; paintBanner(); try { localStorage.removeItem("dmHint"); } catch(e){} }
 });
 
