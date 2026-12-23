@@ -17,7 +17,7 @@ export function showLoading(el){
 const DISCORD_ICON = '<svg class="svc-ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#5865F2"/><g transform="translate(3 3.3) scale(.75)" fill="#fff"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.4-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></g></svg>';
 const CHATTER_ICON = '<img class="svc-ico" src="/chatter-icon.png" alt="">';
 const DISCORD_ICON_L = DISCORD_ICON.replace('class="svc-ico"', 'width="36" height="36" style="flex:none;border-radius:9px"');
-export const LAYOUT_VERSION = 14;
+export const LAYOUT_VERSION = 15;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -51,7 +51,7 @@ export function buildPublic(){
 
 <div id="vioBanner" class="vio hide"></div>
 <div class="screen hide" id="dmSheet" role="dialog" aria-modal="true" aria-labelledby="dmTitle">
-<div class="screen-bar"><button class="sub" id="dmClose" aria-label="戻る">← 戻る</button><b id="dmTitle">公式DM</b></div>
+<div class="screen-bar"><button class="sub" id="dmClose" aria-label="戻る">← 戻る</button><b id="dmTitle">公式DM</b><div class="dm-tabs" id="dmTabs"><button data-tab="all" class="on">すべて</button><button data-tab="ann">お知らせ</button><button data-tab="mine">あなた宛て</button></div></div>
 <div class="screen-body">
 <div id="dmList"></div>
 <h3 class="dm-h">お問い合わせ</h3>
@@ -70,6 +70,8 @@ export function buildPublic(){
 <div class="set-btns"><button class="sub" id="setDiscordChange">連携アカウントを変更</button><button class="sub" id="setDiscordRe">再認証</button></div>
 <div class="set-row"><span class="set-name">${CHATTER_ICON}Chatter</span><b id="setChatter">-</b></div>
 <div class="set-btns"><button class="sub" id="setChatterChange">連携アカウントを変更</button></div>
+<div class="set-row"><span>文字の大きさ(公式DM)</span><b id="setFs">中</b></div>
+<div class="set-btns"><button class="sub" id="fsS">小</button><button class="sub" id="fsM">中</button><button class="sub" id="fsL">大</button></div>
 <div class="set-row"><span>サーバーへの自動参加</span><b id="setRejoin">-</b></div>
 <div class="sub-t" style="margin-top:6px">変更しても、応募と違反点数はそのままです。変更は、1時間に1回までです。「再認証」は、サーバーから抜けたときに参加し直せるように、Discordの許可を取り直します。</div>
 <div class="msg" id="setMsg"></div>
@@ -139,16 +141,16 @@ export function buildPublic(){
 <label for="name">応募者名</label>
 <input id="name" maxlength="30" autocomplete="off">
 <small>偽名でもOKです。公開される名前になります(30文字まで)。</small>
-<label for="recv">受け取り方法</label>
-<select id="recv"><option value="tiktok">TikTok</option><option value="rouletter">Rouletter</option><option value="telegram">Telegram</option></select>
-<div id="contactBox">
-<label for="contact" id="contactLbl">TikTokのID</label>
-<input id="contact" maxlength="100" autocomplete="off" placeholder="例: gvn.nanani">
-<small>「@」より後ろの部分だけを入力してください(必須)。</small>
-</div>
-<small id="recvNote" class="hide">当選したら、Rouletterのサイト内DMにすぐ届きます。</small>
+<label for="recv">連絡の受け取り方法</label>
+<select id="recv"><option value="discord">Discord</option><option value="chatter">Chatter</option></select>
+<small>当選したときの連絡を、どちらで受け取るかを選びます。サイトの公式DMにも届きます。</small>
 <label for="roleTarget">当選したときの、ロールの付与先</label>
 <select id="roleTarget"><option value="discord">Discord</option><option value="chatter">Chatter</option></select>
+<div id="pwBox" class="hide">
+<label for="entryPw">パスワード</label>
+<input id="entryPw" type="password" autocomplete="off" maxlength="64" placeholder="応募に必要なパスワード">
+<small>このイベントは、パスワードが合っている人だけが応募できます。パスワードは、運営からの案内をご覧ください。</small>
+</div>
 <small>応募すると、<a href="/terms.html" target="_blank" rel="noopener">規約</a>(Discordの連携を解除した場合の扱いを含みます)に同意したものとみなします。</small>
 <button id="submitBtn">この内容で応募する</button>
 <button id="cancelBtn" class="sub hide" style="margin-top:10px">キャンセル</button>
@@ -188,6 +190,7 @@ export function buildAdmin(){
 <a href="#winmail" data-view="winmail">当選メール</a>
 <a href="#winrole" data-view="winrole">当選ロール</a>
 <a href="#memberwatch" data-view="memberwatch">サーバー監視</a>
+<a href="#paidmode" data-view="paidmode">有料モード</a>
 <a href="#blacklist" data-view="blacklist">ブラックリスト</a>
 <a href="#inbox" data-view="inbox">お問い合わせ<span class="nav-note" id="inbSum"></span></a>
 <a href="#push" data-view="push">お知らせ通知<span class="nav-note" id="pushSum"></span></a>
@@ -280,6 +283,18 @@ export function buildAdmin(){
 <div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
 </section>
 
+<section class="box view hide" id="view-paidmode">
+<div class="sub-t" style="margin-bottom:8px">イベントごとに、応募にパスワードが必要な「有料モード」にできます。パスワードが合っている人だけが、応募できます。パスワードを変えると、前のパスワードで確認済みだった人も、新しいパスワードが必要になります。</div>
+<label for="pmEvent">対象のイベント</label>
+<select id="pmEvent" style="width:100%;margin-bottom:8px"></select>
+<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="pmOn"> 有料モード(パスワードが必要)にする</label>
+<label for="pmPw">パスワード</label>
+<input type="text" id="pmPw" maxlength="64" autocomplete="off" placeholder="4〜64文字" style="width:100%">
+<div class="sub-t" id="pmNote" style="margin:6px 0 8px"></div>
+<button id="pmSave">保存する</button>
+<div class="msg" id="pmMsg"></div>
+</section>
+
 <section class="box view hide" id="view-blacklist">
 <div class="sub-t" style="margin-bottom:8px">Discordの連携を、合計5回解除した人です。登録されると、二度と応募できません。誤りの場合は、「解除する」で外せます(連携解除の回数も0に戻ります)。</div>
 <div class="sub-t" id="blInfo" style="margin-bottom:8px"></div>
@@ -314,7 +329,7 @@ export function buildAdmin(){
 </section>
 
 <section class="box view hide" id="view-winmail">
-<div class="sub-t" style="margin-bottom:8px">受け取り方法が「Rouletter」の人が当選したとき、公式DMに自動で送る文章です。</div>
+<div class="sub-t" style="margin-bottom:8px">当選したとき、サイトの公式DMに自動で送る文章です。受け取り方法がDiscordの人には、DiscordのDMにも送ります。</div>
 <label for="wmTarget">対象</label>
 <select id="wmTarget" style="width:100%;margin-bottom:8px"></select>
 <div class="sub-t" style="margin-bottom:8px">イベントごとの文章を保存すると、そのイベントの当選ではそちらが使われます。空にして保存すると、共通の文章に戻ります。</div>

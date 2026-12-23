@@ -73,13 +73,31 @@ button:disabled{opacity:.5;cursor:default}
 .dmbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;line-height:18px;text-align:center}
 .brand #dmBtn{position:relative}.brand .qrbtn.hide{display:none}
 .screen{position:fixed;inset:0;z-index:60;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:env(safe-area-inset-bottom,0px)}
-.screen-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.screen-bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
 .screen-bar b{font-size:17px}
 .screen-body{max-width:640px;margin:0 auto;padding:14px 16px 48px}
 .screen .dm-item{font-size:15px;line-height:1.75;padding:12px 14px;border-radius:14px;margin:0 0 10px}
 .screen .dm-item small{font-size:12px}
 .svc-ico{width:22px;height:22px;border-radius:5px;flex:none;vertical-align:middle;object-fit:cover}
 .set-name{display:inline-flex;align-items:center;gap:8px}
+.set-btns button.on,.dm-tabs button.on{border-color:var(--gold);color:var(--gold)}
+.dm-tabs{display:flex;gap:6px;flex-basis:100%}
+.dm-tabs button{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:999px;padding:6px 12px;font-size:13px}
+.dm-day{text-align:center;margin:16px 0 10px}
+.dm-day span{background:var(--panel);border:1px solid var(--line);color:var(--sub);border-radius:999px;padding:2px 12px;font-size:12px}
+.dm-unread{display:flex;align-items:center;gap:8px;color:#e5484d;font-size:12px;margin:14px 0}
+.dm-unread::before,.dm-unread::after{content:"";flex:1;height:1px;background:#e5484d}
+.dm-row{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px}
+.dm-av{width:38px;height:38px;border-radius:50%;flex:none;background:var(--panel);object-fit:cover}
+.dm-col{min-width:0;flex:1}
+.dm-name{font-size:12px;color:var(--sub);margin:0 0 4px}
+.dm-line{display:flex;align-items:flex-end;gap:6px}
+.dm-bub{width:fit-content;max-width:100%;background:var(--panel);border:1px solid var(--line);border-radius:4px 16px 16px 16px;padding:10px 13px;font-size:16px;line-height:1.75;overflow-wrap:anywhere;text-align:left}
+.dm-bub.new{border-color:var(--gold)}
+.dm-time{font-size:11px;color:var(--sub);white-space:nowrap}
+.dm-body.clamp{max-height:9.5em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 65%,transparent);mask-image:linear-gradient(#000 65%,transparent)}
+.dm-more{background:none;border:0;color:var(--gold);padding:6px 0 0;font-size:14px;cursor:pointer}
+.screen[data-fs="s"] .dm-bub{font-size:14px}.screen[data-fs="l"] .dm-bub{font-size:19px}
 .qr-sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,380px);max-height:92vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px 18px;z-index:40;text-align:center}
 .qr-head{display:flex;align-items:center;justify-content:space-between;font-size:17px}
 .qrbox{background:#fff;border-radius:12px;padding:8px;margin:10px auto 8px;width:min(100%,320px);aspect-ratio:1/1}
@@ -161,7 +179,7 @@ let eventId = null;
 const entryRef = uid => doc(db, "entries", eventId + "__" + uid);
 const isOpen = () => ev && ev.status === "open";
 const isFull = () => ev && ev.freeLimit > 0 && (ev.freeCount || 0) >= ev.freeLimit;
-function showQuota(){ paintQuota(ev); }
+function showQuota(){ paintQuota(ev); paintPw(); }
 
 // ── Firestore REST(SDKが遅い・固まるときの、代わりの通信方式) ──
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/roulette-gvn/databases/(default)/documents";
@@ -386,24 +404,51 @@ function prevCard(p){
   const ds = document.createElement("span"); ds.textContent = p.description || "";
   b.append(s, t, ds); a.append(b); return a;
 }
+// ── 公式DMの表示(チャットの形: 古い順・日付の区切り・未読の線・長い文章は折りたたみ・種類で絞り込み) ──
+let dmTab = "all";
+const tsMs = t => t ? (t.toDate ? t.toDate().getTime() : (t.seconds || 0) * 1000) : 0;
+const dmDayLabel = ms => { if (!ms) return ""; const d = new Date(ms); return (d.getMonth() + 1) + "月" + d.getDate() + "日"; };
+const dmClock = ms => { if (!ms) return ""; const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+function scrollDm(){
+  const sh = $("dmSheet"), u = $("dmList").querySelector(".dm-unread");
+  sh.scrollTop = u ? Math.max(0, u.offsetTop - 120) : sh.scrollHeight;
+}
 function paintDm(){
   const n = dms.filter(m => !isRead(m)).length;
   dmBadge.textContent = n > 9 ? "9+" : String(n); dmBadge.classList.toggle("hide", !n);
+  for (const b of $("dmTabs").children) b.classList.toggle("on", b.dataset.tab === dmTab);
   const box = $("dmList"); box.replaceChildren();
-  if (!dms.length) { const d = document.createElement("div"); d.className = "sub-t"; d.textContent = dmState === "loading" ? "読み込み中…" : dmState === "err" ? "読み込めませんでした。時間をおいて、開き直してください。" : "まだメッセージはありません。"; box.append(d); return; }
-  for (const m of dms) {
-    const d = document.createElement("div"); d.className = "dm-item" + (isRead(m) ? "" : " new");
-    const s = document.createElement("small"); s.textContent = "Rouletter 公式 ・ " + fmtT(m.createdAt);
-    d.append(s);
+  const note = (t) => { const d = document.createElement("div"); d.className = "sub-t"; d.textContent = t; box.append(d); };
+  if (!dms.length) return note(dmState === "loading" ? "読み込み中…" : dmState === "err" ? "読み込めませんでした。時間をおいて、開き直してください。" : "まだメッセージはありません。");
+  const list = dms.filter(m => dmTab === "all" || (dmTab === "ann" ? m.ann : !m.ann)).sort((a, b) => tsMs(a.createdAt) - tsMs(b.createdAt));
+  if (!list.length) return note(dmTab === "ann" ? "お知らせは、まだありません。" : "あなた宛てのメッセージは、まだありません。");
+  let lastDay = "", markedUnread = false;
+  for (const m of list) {
+    const ms = tsMs(m.createdAt), day = dmDayLabel(ms), unread = !isRead(m);
+    if (day && day !== lastDay) { const s = document.createElement("div"); s.className = "dm-day"; const sp = document.createElement("span"); sp.textContent = day; s.append(sp); box.append(s); lastDay = day; }
+    if (unread && !markedUnread) { const u = document.createElement("div"); u.className = "dm-unread"; u.textContent = "ここから未読"; box.append(u); markedUnread = true; }
+    const row = document.createElement("div"); row.className = "dm-row";
+    const av = document.createElement("img"); av.className = "dm-av"; av.src = "/favicon.svg"; av.alt = "";
+    const col = document.createElement("div"); col.className = "dm-col";
+    const nm = document.createElement("div"); nm.className = "dm-name"; nm.textContent = "Rouletter 公式" + (m.ann ? " ・ お知らせ" : "");
+    const bub = document.createElement("div"); bub.className = "dm-bub" + (unread ? " new" : "");
     if (m.quote) {   // 返信のとき: 自分が送った内容を、半透明・リプライマーク付きで上に出す
       const q = document.createElement("div"); q.className = "dm-quote";
       const ic = document.createElement("span"); ic.textContent = "↩\uFE0E";
       const qt = document.createElement("span"); qt.textContent = m.quote;
-      q.append(ic, qt); d.append(q);
+      q.append(ic, qt); bub.append(q);
     }
-    const bd = document.createElement("div"); renderRich(m.text, bd); d.append(bd);
-    if (m.preview && /^https?:\/\//i.test(m.preview.url || "")) d.append(prevCard(m.preview));
-    box.append(d);
+    const bd = document.createElement("div"); bd.className = "dm-body"; renderRich(m.text, bd); bub.append(bd);
+    if (String(m.text || "").length > 200 || String(m.text || "").split("\n").length > 7) {   // 長い文章は、折りたたむ
+      bd.classList.add("clamp");
+      const more = document.createElement("button"); more.className = "dm-more"; more.textContent = "続きを読む";
+      more.onclick = () => { const c = bd.classList.toggle("clamp"); more.textContent = c ? "続きを読む" : "閉じる"; };
+      bub.append(more);
+    }
+    if (m.preview && /^https?:\/\//i.test(m.preview.url || "")) bub.append(prevCard(m.preview));
+    const tm = document.createElement("span"); tm.className = "dm-time"; tm.textContent = dmClock(ms);
+    const line = document.createElement("div"); line.className = "dm-line"; line.append(bub, tm);
+    col.append(nm, line); row.append(av, col); box.append(row);
   }
 }
 // ── 設定(アカウントの状態・連携アカウントの変更) ──
@@ -481,16 +526,22 @@ async function loadDm(user){
     dmState = "ok"; saveDmCache(user.uid); paintDm();
   } catch(e){ console.error(e); if (!dms.length) dmState = "err"; paintDm(); }
 }
-function dmOpen(open){ $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; if (open) $("dmSheet").scrollTop = 0; }
+function dmOpen(open){ $("dmSheet").classList.toggle("hide", !open); document.body.style.overflow = open ? "hidden" : ""; }
 dmBtn.onclick = async () => {
   dmOpen(true); $("inqMsg").textContent = "";
   const unread = dms.filter(m => !isRead(m));
-  paintDm();   // 開いた直後は、未読の枠を残して見せる
+  paintDm(); scrollDm();   // 開いた直後は、未読の線を残して見せる(未読があればそこへ、なければ一番新しいところへ)
   await Promise.allSettled(unread.filter(m => !m.ann).map(m => updateDoc(doc(db, "dms", m.id), { read: true })));
   unread.forEach(m => { if (!m.ann) m.read = true; }); setAnnSeen(Math.max(annSeen(), annMax())); dmBadge.classList.add("hide");
   if (auth.currentUser) saveDmCache(auth.currentUser.uid);
 };
 $("dmClose").onclick = () => { dmOpen(false); paintDm(); };
+$("dmTabs").onclick = (e) => { const b = e.target.closest("button[data-tab]"); if (!b) return; dmTab = b.dataset.tab; paintDm(); scrollDm(); };
+// 文字の大きさ(公式DM): 小・中・大
+const FSN = { s: "小", m: "中", l: "大" };
+function setFs(z, save){ $("dmSheet").dataset.fs = z; $("setFs").textContent = FSN[z]; for (const [id, k] of [["fsS", "s"], ["fsM", "m"], ["fsL", "l"]]) $(id).classList.toggle("on", k === z); if (save) { try { localStorage.setItem("dmFs", z); } catch(e){} } }
+for (const [id, k] of [["fsS", "s"], ["fsM", "m"], ["fsL", "l"]]) $(id).onclick = () => setFs(k, true);
+try { setFs(localStorage.getItem("dmFs") || "m", false); } catch(e){ setFs("m", false); }
 $("inqSend").onclick = async () => {
   const user = auth.currentUser, text = $("inqText").value.trim(), msg = $("inqMsg"), btn = $("inqSend");
   const say2 = (t, k) => { msg.textContent = t; msg.className = "msg " + (k || ""); };
@@ -512,7 +563,7 @@ $("inqSend").onclick = async () => {
 // 封筒ボタンは、DMの読み込みを待たずに、すぐ出す(前回ログインしていた端末なら、ページを開いた瞬間から出す)
 try { const h = localStorage.getItem("dmHint"); if (h) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); const c = dmFromCache(h); if (c) { dms = c; dmState = "ok"; paintDm(); } } } catch(e){}
 onAuthStateChanged(auth, user => {
-  if (user) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); loadAccountStatus(user); autoRejoin(user); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); linkPushToUser(API_URL); }
+  if (user) { dmBtn.classList.remove("hide"); $("setBtn").classList.remove("hide"); loadAccountStatus(user); autoRejoin(user); refreshUnlock(); try { localStorage.setItem("dmHint", user.uid); } catch(e){} if (!dms.length) { const c = dmFromCache(user.uid); if (c) { dms = c; dmState = "ok"; paintDm(); } } loadDm(user); linkPushToUser(API_URL); }
   else { dms = []; dmState = "loading"; dmBtn.classList.add("hide"); dmOpen(false); $("setBtn").classList.add("hide"); setOpen(false); acct = { points: 0, blacklisted: false }; paintBanner(); try { localStorage.removeItem("dmHint"); } catch(e){} }
 });
 
@@ -547,33 +598,38 @@ $("discordBtn").onclick = () => startAuth("discord", "discordBtn", "Discord");
 $("chatterBtn").onclick = () => startAuth("chatter", "chatterBtn", "Chatter");
 
 // ── 受け取り方法(TikTok / Rouletter / Telegram) ──
-const RECV = { tiktok: { lbl: "TikTokのID", ph: "例: gvn.nanani", re: /^[A-Za-z0-9._]{2,24}$/, msg: "TikTokのID(@より後ろ、英数字と . _ のみ・2〜24文字)" },
-               telegram: { lbl: "TelegramのID", ph: "例: gvn_nanani", re: /^[A-Za-z0-9_]{5,32}$/, msg: "TelegramのID(@より後ろ、英数字と _ のみ・5〜32文字)" } };
-function applyRecv(){
-  const r = $("recv").value, rl = r === "rouletter";
-  $("contactBox").classList.toggle("hide", rl); $("recvNote").classList.toggle("hide", !rl);
-  if (!rl) { $("contactLbl").textContent = RECV[r].lbl; $("contact").placeholder = RECV[r].ph; }
+// ── 有料モード(パスワード応募): パスワードが必要なイベントでは、確認が済むまで、パスワード欄を出す ──
+let unlockedVer = null, pwAsked = false;   // 確認済みのパスワードの版
+const isUnlocked = () => !ev || !ev.passwordRequired || (unlockedVer !== null && unlockedVer === (ev.pwver || ""));
+async function refreshUnlock(){
+  const user = auth.currentUser;
+  if (!user || !ev || !ev.passwordRequired || !eventId) return;
+  try { const d = await withTimeout(getDoc(doc(db, "eventUnlocks", eventId + "__" + user.uid)), 8000); unlockedVer = d.exists() ? (d.data().pwver || "") : null; }
+  catch(e){ unlockedVer = null; }
+  paintPw();
 }
-$("recv").onchange = applyRecv; applyRecv();
+function paintPw(){
+  $("pwBox").classList.toggle("hide", !(ev && ev.passwordRequired && !editing && !isUnlocked()));
+  if (ev && ev.passwordRequired && !pwAsked && auth.currentUser) { pwAsked = true; refreshUnlock(); }
+}
 
 // ── 編集 ──
 $("editBtn").onclick = () => {
   editing = true;
   $("doneArea").classList.add("hide"); $("formArea").classList.remove("hide");
-  $("name").value = myEntry.name; $("recv").value = myEntry.receive || "tiktok"; $("roleTarget").value = myEntry.roleTarget || "discord"; applyRecv(); $("contact").value = myEntry.contact;
+  $("name").value = myEntry.name; $("recv").value = myEntry.receive === "chatter" ? "chatter" : "discord"; $("roleTarget").value = myEntry.roleTarget || "discord"; paintPw();
   $("submitBtn").textContent = "変更を保存する"; $("cancelBtn").classList.remove("hide"); say("");
 };
-$("cancelBtn").onclick = () => { $("cancelBtn").classList.add("hide"); say(""); showApplied(); };
+$("cancelBtn").onclick = () => { $("cancelBtn").classList.add("hide"); say(""); showApplied(); paintPw(); };
 
 $("submitBtn").onclick = async () => {
   const user = auth.currentUser;
   if (!user) return say("ログインが切れました。ログインし直してください。", "err");
   const name = $("name").value.trim();
-  const receive = $("recv").value, roleTarget = $("roleTarget").value === "chatter" ? "chatter" : "discord";
-  const contact = receive === "rouletter" ? "" : $("contact").value.trim().replace(/^@/, "");
+  const receive = $("recv").value === "chatter" ? "chatter" : "discord", roleTarget = $("roleTarget").value === "chatter" ? "chatter" : "discord";
+  const contact = "";   // 連絡は、認証したDiscord・Chatterのアカウントで行うので、IDの入力は要らない
   if (!name) return say("応募者名を入力してください。", "err");
   if (name.length > 30) return say("応募者名は30文字以内にしてください。", "err");
-  if (receive !== "rouletter" && !RECV[receive].re.test(contact)) return say(RECV[receive].msg + "を入力してください。", "err");
   const btn = $("submitBtn"); btn.disabled = true;
   let step = "";
   const run = (name, p) => { step = name; say("送信中…(" + name + ")"); return withTimeout(p, 8000); };
@@ -599,6 +655,15 @@ $("submitBtn").onclick = async () => {
       $("cancelBtn").classList.add("hide"); btn.textContent = "この内容で応募する";
       showApplied(); say("変更を保存しました。", "ok");
     } else {
+      if (ev && ev.passwordRequired && !isUnlocked()) {   // 有料モード: パスワードを確かめてもらう
+        const pw = $("entryPw").value;
+        if (!pw) { btn.disabled = false; return say("パスワードを入力してください。", "err"); }
+        step = "パスワードの確認"; say("パスワードを確認しています…");
+        const ur = await withTimeout(fetch(API_URL + "/api/event/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: await user.getIdToken(), eventId, password: pw }) }), 15000);
+        const uj = await ur.json().catch(() => ({}));
+        if (!ur.ok) throw Object.assign(new Error(uj.error || "パスワードを確認できませんでした"), { pw: true });
+        unlockedVer = ev.pwver || ""; paintPw();
+      }
       let res;
       try { res = await sdkCreate(); }
       catch(e){ if (!slow(e)) throw e; step = "応募(別方式)"; say("通信が遅いため、別の方式で送信しています…"); res = await restCreate(user, name, contact, receive, roleTarget); }
@@ -607,7 +672,8 @@ $("submitBtn").onclick = async () => {
       else { myEntry = res.data; showApplied(); say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok"); }
     }
   } catch(e){
-    if (e.code === "timeout") say("サーバーから応答がありません(「" + step + "」の途中)。通信状態を確認して、ページを再読み込みしてからもう一度お試しください。", "err");
+    if (e.pw) say(e.message, "err");
+    else if (e.code === "timeout") say("サーバーから応答がありません(「" + step + "」の途中)。通信状態を確認して、ページを再読み込みしてからもう一度お試しください。", "err");
     else say(errText(e) + "(" + step + ")", "err");
     console.error(step, e);
   }

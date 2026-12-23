@@ -44,6 +44,7 @@ export function renderRich(text, root) {
 // 連絡先 → 開けるリンクに変換(Rouletterならサイト内DM、メールならそのまま文字、TikTok IDなら https://www.tiktok.com/@ID、Telegramなら https://t.me/ID)
 export function contactEl(contact, receive) {
   if (receive === "rouletter") { const s = document.createElement("span"); s.textContent = "Rouletter(サイト内DM)"; return s; }
+  if (receive === "discord" || receive === "chatter") { const s = document.createElement("span"); s.textContent = (receive === "discord" ? "Discord" : "Chatter") + "(認証したアカウント)"; return s; }
   contact = contact || "";
   const isMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
   if (isMail) { const s = document.createElement("span"); s.textContent = contact; return s; }
