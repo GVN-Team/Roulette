@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 14;
+const LAYOUT_NEEDED = 15;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -162,7 +162,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", memberwatch: "サーバー監視", blacklist: "ブラックリスト", inbox: "お問い合わせ", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", memberwatch: "サーバー監視", paidmode: "有料モード", blacklist: "ブラックリスト", inbox: "お問い合わせ", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -190,6 +190,7 @@ function showView(name){
   if (name === "winrole") loadWinRole();
   if (name === "memberwatch") loadMemberWatch();
   if (name === "blacklist") loadBlacklist();
+  if (name === "paidmode") loadPaidMode();
   closeMenu(); window.scrollTo(0, 0);
 }
 menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
@@ -304,6 +305,33 @@ $("mwRun").onclick = async () => {   // いますぐ1回確認して、結果の
   btn.disabled = false;
 };
 
+// ── 有料モード(パスワードが合っている人だけが応募できる) ──
+function fillPmEvents(){
+  const sel = $("pmEvent"), keep = sel.value || cur;
+  sel.replaceChildren(); events.forEach((e) => sel.append(el("option", { value: e.id, textContent: e.name + (e.passwordRequired ? "(有料モード)" : "") })));
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+function paintPaidMode(){
+  const e = events.find((x) => x.id === $("pmEvent").value);
+  $("pmOn").checked = !!(e && e.passwordRequired); $("pmPw").value = "";
+  $("pmNote").textContent = !e ? "イベントがありません。" : e.passwordRequired ? "いまは、有料モード(パスワードあり)です。パスワードを変えるときだけ、新しいパスワードを入力してください。" : "いまは、有料モードではありません(誰でも応募できます)。";
+  say("pmMsg", "");
+}
+function loadPaidMode(){ fillPmEvents(); paintPaidMode(); }
+$("pmEvent").onchange = paintPaidMode;
+$("pmSave").onclick = async () => {
+  const id = $("pmEvent").value, e = events.find((x) => x.id === id);
+  if (!e) return say("pmMsg", "イベントを選んでください。", "err");
+  const on = $("pmOn").checked, pw = $("pmPw").value;
+  if (on && !pw && !e.passwordRequired) return say("pmMsg", "パスワードを入力してください。", "err");
+  if (on && !pw) return say("pmMsg", "変更はありません。", "ok");
+  if (!on && !e.passwordRequired) return say("pmMsg", "変更はありません。", "ok");
+  $("pmSave").disabled = true; say("pmMsg", "保存中…");
+  try { await pushApi("/api/event/password", { eventId: id, enabled: on, password: pw }); await loadEvents(id); fillPmEvents(); $("pmEvent").value = id; paintPaidMode(); say("pmMsg", on ? "有料モードにしました。" : "有料モードをやめました。", "ok"); }
+  catch(x){ say("pmMsg", errText(x), "err"); }
+  $("pmSave").disabled = false;
+};
+
 // ── ブラックリスト(Discordの連携を合計5回解除した人。Workerが登録する。誤りは、ここで外せる) ──
 async function loadBlacklist(){
   say("blErr", "");
@@ -416,12 +444,20 @@ $("wrSave").onclick = async () => {
 // ── 連絡先の欄。受け取り方法がRouletterの人には、「公式DMを送る」ボタンを付ける ──
 function contactCell(contact, receive, uid, name){
   const c = contactEl(contact, receive);
-  if (receive !== "rouletter" || !uid) return c;
+  if (!uid) return c;
   const wrap = el("div", {}, c);
   const open = el("button", { className: "sub", textContent: "公式DMを送る", style: "margin-left:8px" });
   const form = el("div", { className: "hide", style: "margin-top:6px" });
   const ta = el("textarea", { maxLength: 1000, placeholder: (name || "この人") + " さんへのDM(公式から届きます)", style: "min-height:64px;width:100%" });
-  const send = el("button", { textContent: "送信する" }), msg = el("div", { className: "msg" });
+  const send = el("button", { textContent: "公式DMに送る" }), sendDc = el("button", { className: "sub", textContent: "DiscordのDMに送る" }), msg = el("div", { className: "msg" });
+  sendDc.onclick = async () => {
+    const t = ta.value.trim();
+    if (!t) { msg.className = "msg err"; msg.textContent = "内容を入力してください。"; return; }
+    sendDc.disabled = true; msg.className = "msg"; msg.textContent = "送信中…";
+    try { const r = await pushApi("/api/dm/discord", { uid, text: t }); msg.className = r.ok ? "msg ok" : "msg err"; msg.textContent = r.ok ? "DiscordのDMに送りました。" : "送れませんでした: " + (r.reason || ""); }
+    catch(x){ msg.className = "msg err"; msg.textContent = errText(x); }
+    sendDc.disabled = false;
+  };
   open.onclick = () => { form.classList.toggle("hide"); if (!form.classList.contains("hide")) ta.focus(); };
   send.onclick = async () => {
     const t = ta.value.trim();
@@ -434,7 +470,7 @@ function contactCell(contact, receive, uid, name){
     } catch(x){ msg.className = "msg err"; msg.textContent = errText(x); console.error(x); }
     send.disabled = false;
   };
-  form.append(ta, el("div", { style: "margin-top:6px" }, send), msg);
+  form.append(ta, el("div", { style: "margin-top:6px;display:flex;gap:8px;flex-wrap:wrap" }, send, ...(receive === "discord" ? [sendDc] : [])), msg);
   c.after(open); wrap.append(form);
   return wrap;
 }
@@ -772,7 +808,7 @@ $("spinBtn").onclick = async () => {
   try {
     await addDoc(collection(db, "winners"), { entryId: win.e.id, name: win.e.name, contact: win.e.contact, receive: win.e.receive || "tiktok", roleTarget: win.e.roleTarget || "discord", type: win.e.type, eventId: cur, createdAt: serverTimestamp() });
     let dmNote = "";
-    if (win.e.receive === "rouletter") {   // Rouletterを選んだ人には、保存してある当選メールを公式DMで自動送信
+    {   // 保存してある当選メールを、サイトの公式DMに自動送信。受け取り方法がDiscordの人には、DiscordのDMにも送る
       try {
         const wm = await pickWinMail(cur), to = win.e.uid || win.e.id;
         if (wm && wm.on && wm.text && to) {
@@ -780,8 +816,13 @@ $("spinBtn").onclick = async () => {
           const text = wm.text.split("{名前}").join(win.e.name).split("{イベント}").join(evName);
           const pv = await previewOf(text);
           await addDoc(collection(db, "dms"), { uid: to, text, kind: "win", ...(pv ? { preview: pv } : {}), read: false, createdAt: serverTimestamp() });
-          dmNote = " 当選DMを自動で送りました。";
-        } else dmNote = " Rouletterの当選者ですが、「当選メール」が未設定か、自動送信がオフなので、DMは送っていません。";
+          dmNote = " 当選DMを自動で送りました(公式DM";
+          if (win.e.receive === "discord") {
+            try { const r = await pushApi("/api/dm/discord", { uid: to, text }); dmNote += r.ok ? "・DiscordのDM" : "。DiscordのDMは送れませんでした: " + (r.reason || ""); }
+            catch(x){ dmNote += "。DiscordのDMは送れませんでした"; }
+          } else if (win.e.receive === "chatter") dmNote += "。Chatterへの送信は、Chatter側の準備ができてから";
+          dmNote += ")。";
+        } else dmNote = " 「当選メール」が未設定か、自動送信がオフなので、当選DMは送っていません。";
       } catch(x){ dmNote = " 当選DMの送信に失敗しました(" + errText(x) + ")。「公式DMを送る」から送ってください。"; console.error(x); }
     }
     let roleNote = "";
