@@ -211,6 +211,78 @@ async function pushSend(env, sa, request, origin) {
     errors: [...new Set(failed)].slice(0, 3), next: data.nextPageToken || null }, 200, origin);
 }
 
+// ── 有料モード(パスワード応募) ──
+// イベントごとに、パスワードを設定できる。パスワードは、ハッシュにして、サーバーだけが読める場所(eventSecrets)に保存する。
+// 応募する人は、パスワードを送って確かめてもらい、合っていれば「解除済み」の印(eventUnlocks)を付けてもらう。応募のルールは、その印がないと、応募を断る。
+// 間違えた回数は、1人・1イベントにつき、1時間に5回まで(総当たりを防ぐ)。パスワードを変えると、前の印は使えなくなる(pwver が変わる)
+const PW_ITER = 20000, PW_TRIES = 5, PW_WINDOW_MS = 3600000;
+const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function hashPassword(pw, saltHex) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
+  return toHex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: Uint8Array.from(saltHex.match(/../g).map((h) => parseInt(h, 16))), iterations: PW_ITER }, key, 256));
+}
+async function ctEqual(a, b) {   // 時間でばれない比較
+  const [x, y] = (await Promise.all([a, b].map((v) => crypto.subtle.digest("SHA-256", enc.encode(String(v)))))).map((d) => new Uint8Array(d));
+  let diff = 0; for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+const validEventId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(id);
+const must = (r, what) => { if (!r.ok) throw httpErr(502, what + "に失敗しました(" + r.status + ")"); };
+async function setEventPassword(sa, eventId, enabled, password) {
+  if (!validEventId(eventId)) throw httpErr(400, "bad request");
+  const at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" }, evUrl = fsUrl(sa, "events/" + eventId);
+  if (!(await fetch(evUrl, { headers: auth })).ok) throw httpErr(404, "イベントが見つかりません");
+  if (enabled) {
+    if (typeof password !== "string" || password.length < 4 || password.length > 64) throw httpErr(400, "パスワードは、4〜64文字で入力してください");
+    const salt = toHex(crypto.getRandomValues(new Uint8Array(16))), hash = await hashPassword(password, salt), pwver = toHex(crypto.getRandomValues(new Uint8Array(8)));
+    must(await fetch(fsUrl(sa, "eventSecrets/" + eventId), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ salt, hash, iter: String(PW_ITER), pwver, updatedAt: new Date() })) }), "パスワードの保存");
+    must(await fetch(evUrl + "?updateMask.fieldPaths=passwordRequired&updateMask.fieldPaths=pwver", { method: "PATCH", headers: auth, body: JSON.stringify({ fields: { passwordRequired: { booleanValue: true }, pwver: { stringValue: pwver } } }) }), "イベントの更新");
+  } else {
+    must(await fetch(evUrl + "?updateMask.fieldPaths=passwordRequired", { method: "PATCH", headers: auth, body: JSON.stringify({ fields: { passwordRequired: { booleanValue: false } } }) }), "イベントの更新");
+    await fetch(fsUrl(sa, "eventSecrets/" + eventId), { method: "DELETE", headers: auth });
+  }
+  return { ok: true };
+}
+async function unlockEvent(sa, uid, eventId, password) {
+  if (!validEventId(eventId) || typeof password !== "string" || !password || password.length > 64) throw httpErr(400, "パスワードを入力してください");
+  const at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" };
+  const er = await fetch(fsUrl(sa, "events/" + eventId), { headers: auth });
+  if (!er.ok) throw httpErr(404, "イベントが見つかりません");
+  const ef = (await er.json()).fields || {};
+  if (!(ef.passwordRequired && ef.passwordRequired.booleanValue === true)) return { ok: true, required: false };
+  const sr = await fetch(fsUrl(sa, "eventSecrets/" + eventId), { headers: auth });
+  if (!sr.ok) throw httpErr(500, "パスワードが設定されていません。運営にお問い合わせください");
+  const sf = (await sr.json()).fields || {}, str = (o, k) => (o[k] && o[k].stringValue) || "";
+  const tryId = eventId + "__" + uid, tr = await fetch(fsUrl(sa, "unlockTries/" + tryId), { headers: auth });
+  const tf = tr.ok ? (await tr.json()).fields || {} : {};
+  const since = tf.since && tf.since.timestampValue ? Date.parse(tf.since.timestampValue) : 0, fresh = Date.now() - since >= PW_WINDOW_MS;
+  let count = fresh ? 0 : Number(str(tf, "count") || "0");
+  if (count >= PW_TRIES) throw httpErr(429, "パスワードを間違えた回数が多いため、しばらく入力できません。1時間ほど空けて、もう一度お試しください");
+  if (!(await ctEqual(await hashPassword(password, str(sf, "salt")), str(sf, "hash")))) {
+    count++;
+    await fetch(fsUrl(sa, "unlockTries/" + tryId), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ count: String(count), since: fresh ? new Date() : new Date(since) })) });
+    throw httpErr(401, "パスワードが違います(あと" + Math.max(0, PW_TRIES - count) + "回)");
+  }
+  must(await fetch(fsUrl(sa, "eventUnlocks/" + tryId), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ uid, eventId, pwver: str(sf, "pwver"), at: new Date() })) }), "確認の記録");
+  await fetch(fsUrl(sa, "unlockTries/" + tryId), { method: "DELETE", headers: auth });
+  return { ok: true, required: true };
+}
+
+// 当選者などに、認証botから、DiscordのDMを送る(管理者のみ。自販機パネルの形)
+async function sendDiscordDm(env, sa, uid, text) {
+  if (typeof uid !== "string" || !/^[A-Za-z0-9]{10,64}$/.test(uid) || typeof text !== "string" || !text.trim() || text.length > 3800) throw httpErr(400, "bad request");
+  if (!env.DISCORD_BOT_TOKEN) return { ok: false, reason: "DISCORD_BOT_TOKEN が未設定です" };
+  const at = await firestoreToken(sa), vr = await fetch(fsUrl(sa, "discordVerified/" + uid), { headers: { Authorization: "Bearer " + at } });
+  const discordId = vr.ok ? (((await vr.json()).fields || {}).discordId || {}).stringValue || "" : "";
+  if (!discordId) return { ok: false, reason: "Discordで認証していない人です" };
+  const bh = { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "Content-Type": "application/json" };
+  const cr = await fetch("https://discord.com/api/users/@me/channels", { method: "POST", headers: bh, body: JSON.stringify({ recipient_id: discordId }) });
+  if (!cr.ok) return { ok: false, reason: "DMを送れません(相手がDMを許可していない、など)" };
+  const ch = await cr.json();
+  const mr = await fetch("https://discord.com/api/channels/" + ch.id + "/messages", { method: "POST", headers: bh, body: JSON.stringify({ embeds: [{ description: text, color: 0x5865f2 }], allowed_mentions: { parse: [] } }) });
+  return mr.ok ? { ok: true } : { ok: false, reason: "送信に失敗しました(" + mr.status + ")" };
+}
+
 // ── 連携の解除: Discordの「認証済みのアプリ」から許可を取り消した人の扱い ──
 // Discordが、取り消されたときに知らせてくれる(Webhook Events の APPLICATION_DEAUTHORIZED)。受け取ったら:
 //   ①その人の応募を、すべて取り消す ②Discordの認証と許可証を消す ③解除の回数を数え、合計5回でブラックリストに入れる(Discordのアカウント単位。二度と応募できない)
@@ -548,6 +620,25 @@ export default {
         const sa = loadServiceAccount(env), b = await request.json().catch(() => ({}));
         const uid = await verifyIdToken(sa, b.idToken);
         return json(await selfRejoin(env, sa, uid), 200, origin);
+      }
+      // ── 有料モード(パスワード応募)・Discord DM ──
+      if (url.pathname === "/api/event/password" && request.method === "POST") {   // パスワードの設定・解除(管理者のみ)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env); await requireAdmin(request, sa);
+        const b = await request.json().catch(() => ({}));
+        return json(await setEventPassword(sa, b.eventId, b.enabled === true, b.password), 200, origin);
+      }
+      if (url.pathname === "/api/event/unlock" && request.method === "POST") {   // 応募する人が、パスワードを確かめてもらう(本人)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env), b = await request.json().catch(() => ({}));
+        const uid = await verifyIdToken(sa, b.idToken);
+        return json(await unlockEvent(sa, uid, b.eventId, b.password), 200, origin);
+      }
+      if (url.pathname === "/api/dm/discord" && request.method === "POST") {   // DiscordのDM(管理者のみ)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env); await requireAdmin(request, sa);
+        const b = await request.json().catch(() => ({}));
+        return json(await sendDiscordDm(env, sa, b.uid, b.text), 200, origin);
       }
       // ── 連携アカウントの変更(本人) ──
       if (url.pathname === "/api/account/unlink" && request.method === "POST") {
