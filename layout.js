@@ -17,7 +17,7 @@ export function showLoading(el){
 const DISCORD_ICON = '<svg class="svc-ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#5865F2"/><g transform="translate(3 3.3) scale(.75)" fill="#fff"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.4-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></g></svg>';
 const CHATTER_ICON = '<img class="svc-ico" src="/chatter-icon.png" alt="">';
 const DISCORD_ICON_L = DISCORD_ICON.replace('class="svc-ico"', 'width="36" height="36" style="flex:none;border-radius:9px"');
-export const LAYOUT_VERSION = 15;
+export const LAYOUT_VERSION = 17;
 
 // 画面で使う小さなアイコン(線の絵)
 const svg = (d) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -190,7 +190,6 @@ export function buildAdmin(){
 <a href="#winmail" data-view="winmail">当選メール</a>
 <a href="#winrole" data-view="winrole">当選ロール</a>
 <a href="#memberwatch" data-view="memberwatch">サーバー監視</a>
-<a href="#paidmode" data-view="paidmode">有料モード</a>
 <a href="#blacklist" data-view="blacklist">ブラックリスト</a>
 <a href="#inbox" data-view="inbox">お問い合わせ<span class="nav-note" id="inbSum"></span></a>
 <a href="#push" data-view="push">お知らせ通知<span class="nav-note" id="pushSum"></span></a>
@@ -206,6 +205,8 @@ export function buildAdmin(){
 <button class="sub ibtn" id="evPanelAddBtn">${ICONS.plus}<span>追加</span></button>
 <div id="evPanelAddForm" class="hide" style="margin-top:8px">
 <input type="text" id="evPanelName" maxlength="60" placeholder="イベント名" enterkeyhint="done">
+<select id="evPanelKind" style="width:100%;margin-top:8px"><option value="free">無料(誰でも応募できる)</option><option value="paid">有料(パスワードが必要)</option></select>
+<input type="text" id="evPanelPw" class="hide" maxlength="64" autocomplete="off" placeholder="パスワード(4〜64文字)" style="margin-top:8px">
 <label class="chk"><input type="checkbox" id="evPanelNotify"><span class="box" aria-hidden="true"></span><span>追加したら、通知を送る</span></label>
 <div class="row" style="margin-top:10px"><button id="evPanelAddOk">追加する</button><button class="sub" id="evPanelAddCancel">キャンセル</button></div>
 <div class="sub-t" style="margin-top:8px">リンクは自動で作られます。あとから「編集」で変えられます。</div>
@@ -283,18 +284,6 @@ export function buildAdmin(){
 <div class="noev sub-t hide">イベントがありません。「イベント設定」から追加してください。</div>
 </section>
 
-<section class="box view hide" id="view-paidmode">
-<div class="sub-t" style="margin-bottom:8px">イベントごとに、応募にパスワードが必要な「有料モード」にできます。パスワードが合っている人だけが、応募できます。パスワードを変えると、前のパスワードで確認済みだった人も、新しいパスワードが必要になります。</div>
-<label for="pmEvent">対象のイベント</label>
-<select id="pmEvent" style="width:100%;margin-bottom:8px"></select>
-<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="pmOn"> 有料モード(パスワードが必要)にする</label>
-<label for="pmPw">パスワード</label>
-<input type="text" id="pmPw" maxlength="64" autocomplete="off" placeholder="4〜64文字" style="width:100%">
-<div class="sub-t" id="pmNote" style="margin:6px 0 8px"></div>
-<button id="pmSave">保存する</button>
-<div class="msg" id="pmMsg"></div>
-</section>
-
 <section class="box view hide" id="view-blacklist">
 <div class="sub-t" style="margin-bottom:8px">Discordの連携を、合計5回解除した人です。登録されると、二度と応募できません。誤りの場合は、「解除する」で外せます(連携解除の回数も0に戻ります)。</div>
 <div class="sub-t" id="blInfo" style="margin-bottom:8px"></div>
@@ -314,6 +303,10 @@ export function buildAdmin(){
 <div class="sub-t" id="mwCount" style="margin-top:4px"></div>
 <button class="sub" id="mwRun" style="margin-top:8px">今すぐ確認する</button>
 <div class="sub-t" id="mwNotes" style="margin-top:8px;white-space:pre-wrap"></div>
+<div class="sub-t" style="margin-top:18px;font-weight:700">他のサーバーへの一括追加(/add)</div>
+<div class="sub-t" style="margin-top:4px">Discordで「/add」を実行すると、認証済みの人を、そのサーバーに全員追加します(許可証がある人だけ。1分に最大10人ずつ)。使えるのは、Workerの変数 <code>ADD_ADMIN_IDS</code> に入れたDiscordのユーザーIDの人だけです。</div>
+<button class="sub" id="addReg" style="margin-top:8px">/add コマンドを登録する</button>
+<div class="sub-t" id="addNote" style="margin-top:6px;white-space:pre-wrap"></div>
 </section>
 
 <section class="box view hide" id="view-winrole">
