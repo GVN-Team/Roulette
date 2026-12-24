@@ -12,6 +12,6 @@
     // 認証bot(Verify Checker)のWorkerを、内部で直接呼ぶための設定。service は、認証botのWorkerの名前と同じにする
     { "binding": "VERIFY", "service": "verify" }
   ],
-  // 毎時0分: 外す日が来た当選ロールを外す / 10分ごと: Discordサーバーから抜けた人の見張り(worker.js の scheduled と合わせる)
-  "triggers": { "crons": ["0 * * * *", "*/10 * * * *"] }
+  // 毎時0分: 外す日が来た当選ロールを外す / 10分ごと: Discordサーバーから抜けた人の見張り / 毎分: 「/add」の追加を進める(worker.js の scheduled と合わせる)
+  "triggers": { "crons": ["0 * * * *", "*/10 * * * *", "* * * * *"] }
 }

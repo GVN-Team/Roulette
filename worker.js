@@ -467,6 +467,100 @@ async function sendJoinDm(env, sa, uid, discordId) {
   return mr.ok;
 }
 
+// ── /add: 認証済みの人を、コマンドを実行したサーバーに、まとめて追加する ──
+// 認証のときに保存した許可証(discordTokens)を使い、本人が許可した「サーバーに参加させる」で追加する。許可証は、このアプリ(Roulette GVNのDiscordアプリ)に結びついているので、このアプリのボットでしか使えない。
+// 使えるのは、変数 ADD_ADMIN_IDS(DiscordのユーザーID。カンマ区切り)に入れた人だけ。実行すると「仕事」(addJobs)を作り、毎分の自動実行が、10人ずつ進める(Cloudflare無料プランの「1回の実行の通信は50回まで」に収めるため)
+const ADD_BATCH = 10;
+const ADD_CMD = { name: "add", description: "認証済みの人を、このサーバーに全員追加します", type: 1, default_member_permissions: "8", dm_permission: false };
+const NO_BOT_MSG = "ボットがこのサーバーにいないか、「招待を作成」の権限がありません。ボットを追加し直して、権限を確認してください";
+async function registerCommands(env) {
+  if (!env.DISCORD_BOT_TOKEN || !env.DISCORD_CLIENT_ID) return { ok: false, status: 0, reason: "DISCORD_BOT_TOKEN・DISCORD_CLIENT_ID が未設定です" };
+  const r = await fetch("https://discord.com/api/v10/applications/" + env.DISCORD_CLIENT_ID + "/commands", { method: "PUT", headers: { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify([ADD_CMD]) });
+  return { ok: r.ok, status: r.status, inviteUrl: "https://discord.com/oauth2/authorize?client_id=" + env.DISCORD_CLIENT_ID + "&permissions=1&integration_type=0&scope=bot%20applications.commands" };
+}
+const jobNum = (f, k) => Number((f[k] && f[k].stringValue) || "0");
+const addText = (j, head) => (head ? head + "\n" : "") + "処理済み " + j.done + "人(追加 " + j.added + " ・ すでにいた " + j.already + " ・ 許可が取り消されていた " + j.revoked + " ・ 追加できなかった " + j.failed + ")";
+async function handleAddCommand(env, it) {
+  const reply = (data) => ({ type: 4, data: { flags: 64, allowed_mentions: { parse: [] }, ...data } });   // 実行した人にだけ見える返事
+  const allowed = String(env.ADD_ADMIN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const me = it.member && it.member.user && it.member.user.id;
+  if (!allowed.length) return reply({ content: "変数 ADD_ADMIN_IDS が未設定のため、使えません。" });
+  if (!me || !allowed.includes(me)) return reply({ content: "このコマンドは、運営だけが使えます。" });
+  if (!it.guild_id || !env.FIREBASE_SERVICE_ACCOUNT) return reply({ content: "サーバーの中で、実行してください。" });
+  const sa = loadServiceAccount(env), at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" };
+  const jobUrl = fsUrl(sa, "addJobs/" + it.guild_id), cur = await fetch(jobUrl, { headers: auth });
+  const cf = cur.ok ? (await cur.json()).fields || {} : {};
+  if (cf.status && cf.status.stringValue === "running") {   // すでに進んでいるときは、新しく始めない
+    const j = { done: jobNum(cf, "done"), added: jobNum(cf, "added"), already: jobNum(cf, "already"), revoked: jobNum(cf, "revoked"), failed: jobNum(cf, "failed") };
+    return reply({ embeds: [{ title: "追加の途中です", description: addText(j, "このサーバーへの追加は、すでに進んでいます。"), color: 0xfee75c }] });
+  }
+  await fetch(jobUrl, { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ guildId: it.guild_id, appId: it.application_id || env.DISCORD_CLIENT_ID, token: it.token || "", requestedBy: me, status: "running", done: "0", added: "0", already: "0", revoked: "0", failed: "0", cursor: "", reason: "", createdAt: new Date(), updatedAt: new Date() })) });
+  return reply({ embeds: [{ title: "認証済みの人を、追加します", description: "このサーバーに、認証済みの人を、順に追加します(1分に最大" + ADD_BATCH + "人ずつ)。進み具合は、このメッセージに出ます。終わると、DMでもお知らせします。\n許可証がない人(許可証の保存を始める前に認証して、そのままの人)は、追加できません。", color: 0x57f287 }] });
+}
+async function botDm(env, discordId, embeds) {
+  const bh = { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "Content-Type": "application/json" };
+  const cr = await fetch("https://discord.com/api/users/@me/channels", { method: "POST", headers: bh, body: JSON.stringify({ recipient_id: discordId }) });
+  if (!cr.ok) return false;
+  const ch = await cr.json();
+  return (await fetch("https://discord.com/api/channels/" + ch.id + "/messages", { method: "POST", headers: bh, body: JSON.stringify({ embeds, allowed_mentions: { parse: [] } }) })).ok;
+}
+async function processAddJobs(env) {   // 毎分: 進んでいる「仕事」を、10人ずつ進める
+  if (!env.FIREBASE_SERVICE_ACCOUNT || !env.DISCORD_BOT_TOKEN || !env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return;
+  const sa = loadServiceAccount(env), at = await firestoreToken(sa), auth = { Authorization: "Bearer " + at, "Content-Type": "application/json" };
+  const qr = await fetch(fsBase(sa) + ":runQuery", { method: "POST", headers: auth,
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "addJobs" }], where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "running" } } }, limit: 1 } }) });
+  if (!qr.ok) return;
+  for (const row of await qr.json()) if (row.document) await runAddJob(env, sa, auth, row.document);
+}
+async function runAddJob(env, sa, auth, d) {
+  const f = d.fields || {}, str = (k) => (f[k] && f[k].stringValue) || "";
+  const j = { guildId: str("guildId"), appId: str("appId"), token: str("token"), requestedBy: str("requestedBy"), done: jobNum(f, "done"), added: jobNum(f, "added"), already: jobNum(f, "already"), revoked: jobNum(f, "revoked"), failed: jobNum(f, "failed") };
+  const batch = Math.max(1, Math.min(25, Number(env.ADD_BATCH) || ADD_BATCH));
+  const q = { from: [{ collectionId: "discordTokens" }], orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }], limit: batch };
+  if (str("cursor")) q.startAt = { values: [{ referenceValue: str("cursor") }], before: false };   // 前回の続きから
+  const qr = await fetch(fsBase(sa) + ":runQuery", { method: "POST", headers: auth, body: JSON.stringify({ structuredQuery: q }) });
+  if (!qr.ok) return;   // 次の回に、もう一度
+  const docs = (await qr.json()).filter((x) => x.document).map((x) => x.document), bot = { Authorization: "Bot " + env.DISCORD_BOT_TOKEN };
+  const member = "https://discord.com/api/v10/guilds/" + j.guildId + "/members/";
+  let status = "running", reason = "", cursor = str("cursor");
+  for (const t of docs) {
+    cursor = t.name;
+    const g = t.fields || {}, s = (k) => (g[k] && g[k].stringValue) || "", tokUrl = "https://firestore.googleapis.com/v1/" + t.name;
+    const mark = (fields) => fetch(tokUrl + "?" + Object.keys(fields).map((k) => "updateMask.fieldPaths=" + k).join("&"), { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc(fields)) });
+    j.done++;
+    if (s("state") === "revoked") { j.revoked++; continue; }   // 許可を取り消した人は、追加できない
+    try {
+      const mr = await fetch(member + s("discordId"), { headers: bot });
+      if (mr.status === 200) { j.already++; continue; }
+      const mj = mr.status === 404 ? await mr.json().catch(() => ({})) : {};
+      if (mj.code === 10004) { status = "error"; reason = NO_BOT_MSG; j.done--; break; }   // ボットがこのサーバーにいない
+      if (mr.status !== 404) { j.failed++; continue; }
+      const rr = await fetch("https://discord.com/api/oauth2/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "refresh_token", refresh_token: s("refreshToken") }) });
+      const nt = await rr.json().catch(() => ({}));
+      if (!rr.ok || !nt.access_token) { j.revoked++; await mark({ state: "revoked", lastCheck: WATCH_FAR }); continue; }
+      if (nt.refresh_token) await mark({ refreshToken: nt.refresh_token });   // 更新用の許可証は、使うたびに新しくなるので、保存し直す
+      const pr = await fetch(member + s("discordId"), { method: "PUT", headers: { ...bot, "Content-Type": "application/json" }, body: JSON.stringify({ access_token: nt.access_token }) });
+      if (pr.status === 201) j.added++;
+      else if (pr.status === 204) j.already++;
+      else {
+        const pj = await pr.json().catch(() => ({}));
+        if ([10004, 50001, 50013].includes(pj.code)) { status = "error"; reason = NO_BOT_MSG; break; }
+        j.failed++;   // BANされている、など
+      }
+    } catch (e) { j.failed++; console.error("runAddJob", e && e.message); }
+  }
+  if (status === "running" && docs.length < batch) status = "done";   // 最後まで来た
+  const fin = status !== "running";
+  const embed = status === "done" ? { title: "追加が終わりました ✅", description: addText(j, "") + "\n許可証がない人は、追加できません。", color: 0x57f287 }
+    : status === "error" ? { title: "追加を止めました ⚠️", description: reason + "\n" + addText(j, ""), color: 0xed1a3d }
+    : { title: "追加しています…", description: addText(j, "認証済みの人を、順に追加しています。"), color: 0xfee75c };
+  if (j.appId && j.token) await fetch("https://discord.com/api/v10/webhooks/" + j.appId + "/" + j.token + "/messages/@original", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ embeds: [embed] }) }).catch(() => {});
+  await fetch("https://firestore.googleapis.com/v1/" + d.name + "?" + ["done", "added", "already", "revoked", "failed", "cursor", "status", "reason", "updatedAt"].concat(fin ? ["token"] : []).map((k) => "updateMask.fieldPaths=" + k).join("&"),
+    { method: "PATCH", headers: auth, body: JSON.stringify(fsDoc({ done: String(j.done), added: String(j.added), already: String(j.already), revoked: String(j.revoked), failed: String(j.failed), cursor, status, reason, updatedAt: new Date(), ...(fin ? { token: "" } : {}) })) });
+  if (fin && j.requestedBy) await botDm(env, j.requestedBy, [embed]).catch(() => {});   // 終わったら、実行した人にDMでも知らせる
+}
+
 // ── リンクのプレビュー(タイトル・説明・画像)の取得。管理者だけが呼べる ──
 // 内部のアドレス・IPアドレスの直指定・ポート指定は断る。転送(リダイレクト)も、行き先を毎回確かめる
 function safePublicUrl(u) {
@@ -575,8 +669,8 @@ async function revokeDue(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    // 10分ごと=サーバーの見張り / 毎時0分=期限が来た当選ロールを外す(wrangler.jsonc の crons と合わせる)
-    const job = event.cron === "*/10 * * * *" ? watchMembers(env) : revokeDue(env);
+    // 毎分=「/add」の追加を進める / 10分ごと=サーバーの見張り / 毎時0分=期限が来た当選ロールを外す(wrangler.jsonc の crons と合わせる)
+    const job = event.cron === "* * * * *" ? processAddJobs(env) : event.cron === "*/10 * * * *" ? watchMembers(env) : revokeDue(env);
     ctx.waitUntil(job.catch((e) => console.error("scheduled", event.cron, e && e.message)));
   },
   async fetch(request, env, ctx) {
@@ -620,6 +714,20 @@ export default {
         const sa = loadServiceAccount(env), b = await request.json().catch(() => ({}));
         const uid = await verifyIdToken(sa, b.idToken);
         return json(await selfRejoin(env, sa, uid), 200, origin);
+      }
+      // ── Discordのスラッシュコマンド(/add)。Discordの署名がある呼び出しだけ受け付ける ──
+      if (url.pathname === "/api/discord/interactions" && request.method === "POST") {
+        const raw = await request.text();
+        if (!(await verifyDiscordSig(request, raw, env.DISCORD_PUBLIC_KEY))) return new Response("bad signature", { status: 401 });
+        let it = {}; try { it = JSON.parse(raw); } catch (e) {}
+        if (it.type === 1) return json({ type: 1 }, 200, origin);   // 接続確認
+        if (it.type === 2 && it.data && it.data.name === "add") return json(await handleAddCommand(env, it), 200, origin);
+        return json({ type: 4, data: { content: "未対応の操作です。", flags: 64 } }, 200, origin);
+      }
+      if (url.pathname === "/api/discord/register-commands" && request.method === "POST") {   // /add の登録(管理者のみ)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        await requireAdmin(request, loadServiceAccount(env));
+        return json(await registerCommands(env), 200, origin);
       }
       // ── 有料モード(パスワード応募)・Discord DM ──
       if (url.pathname === "/api/event/password" && request.method === "POST") {   // パスワードの設定・解除(管理者のみ)
