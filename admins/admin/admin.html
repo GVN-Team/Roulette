@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 15;
+const LAYOUT_NEEDED = 17;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -162,7 +162,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", memberwatch: "サーバー監視", paidmode: "有料モード", blacklist: "ブラックリスト", inbox: "お問い合わせ", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", memberwatch: "サーバー監視", blacklist: "ブラックリスト", inbox: "お問い合わせ", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -190,7 +190,6 @@ function showView(name){
   if (name === "winrole") loadWinRole();
   if (name === "memberwatch") loadMemberWatch();
   if (name === "blacklist") loadBlacklist();
-  if (name === "paidmode") loadPaidMode();
   closeMenu(); window.scrollTo(0, 0);
 }
 menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
@@ -295,6 +294,15 @@ function inqItem(r){
   return wrap;
 }
 
+$("addReg").onclick = async () => {   // 「/add」コマンドの登録と、ボットを追加するURLの表示
+  const btn = $("addReg"); btn.disabled = true; $("addNote").textContent = "登録中…";
+  try {
+    const r = await pushApi("/api/discord/register-commands", {});
+    if (!r.ok) $("addNote").textContent = "登録できませんでした(" + (r.status || "") + " " + (r.reason || "") + ")";
+    else $("addNote").replaceChildren("登録しました。「/add」を使いたいサーバーに、ボットを追加し直してください(下のURLを開く。権限は「招待を作成」だけ):\n", el("a", { href: r.inviteUrl, target: "_blank", rel: "noopener", textContent: r.inviteUrl }));
+  } catch(x){ $("addNote").textContent = "登録できませんでした: " + errText(x); }
+  btn.disabled = false;
+};
 $("mwRun").onclick = async () => {   // いますぐ1回確認して、結果の詳しい内容を出す(原因を調べるため)
   const btn = $("mwRun"); btn.disabled = true; $("mwNotes").textContent = "確認中…";
   try {
@@ -303,33 +311,6 @@ $("mwRun").onclick = async () => {   // いますぐ1回確認して、結果の
     loadMemberWatch();
   } catch(x){ $("mwNotes").textContent = "実行できませんでした: " + errText(x); }
   btn.disabled = false;
-};
-
-// ── 有料モード(パスワードが合っている人だけが応募できる) ──
-function fillPmEvents(){
-  const sel = $("pmEvent"), keep = sel.value || cur;
-  sel.replaceChildren(); events.forEach((e) => sel.append(el("option", { value: e.id, textContent: e.name + (e.passwordRequired ? "(有料モード)" : "") })));
-  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
-}
-function paintPaidMode(){
-  const e = events.find((x) => x.id === $("pmEvent").value);
-  $("pmOn").checked = !!(e && e.passwordRequired); $("pmPw").value = "";
-  $("pmNote").textContent = !e ? "イベントがありません。" : e.passwordRequired ? "いまは、有料モード(パスワードあり)です。パスワードを変えるときだけ、新しいパスワードを入力してください。" : "いまは、有料モードではありません(誰でも応募できます)。";
-  say("pmMsg", "");
-}
-function loadPaidMode(){ fillPmEvents(); paintPaidMode(); }
-$("pmEvent").onchange = paintPaidMode;
-$("pmSave").onclick = async () => {
-  const id = $("pmEvent").value, e = events.find((x) => x.id === id);
-  if (!e) return say("pmMsg", "イベントを選んでください。", "err");
-  const on = $("pmOn").checked, pw = $("pmPw").value;
-  if (on && !pw && !e.passwordRequired) return say("pmMsg", "パスワードを入力してください。", "err");
-  if (on && !pw) return say("pmMsg", "変更はありません。", "ok");
-  if (!on && !e.passwordRequired) return say("pmMsg", "変更はありません。", "ok");
-  $("pmSave").disabled = true; say("pmMsg", "保存中…");
-  try { await pushApi("/api/event/password", { eventId: id, enabled: on, password: pw }); await loadEvents(id); fillPmEvents(); $("pmEvent").value = id; paintPaidMode(); say("pmMsg", on ? "有料モードにしました。" : "有料モードをやめました。", "ok"); }
-  catch(x){ say("pmMsg", errText(x), "err"); }
-  $("pmSave").disabled = false;
 };
 
 // ── ブラックリスト(Discordの連携を合計5回解除した人。Workerが登録する。誤りは、ここで外せる) ──
@@ -577,12 +558,17 @@ function openEditor(closer){ if (closeEditor && closeEditor !== closer) closeEdi
 const validSlug = t => /^[A-Za-z0-9_-]{2,40}$/.test(t) && !t.includes("__");
 const slugTaken = (slug, exceptId) => events.some(e => e.id !== exceptId && (e.id === slug || linkOf(e) === slug));   // 他のイベントのID・リンクと重ならないか
 
-async function addEvent(name, notify, msgId){
+async function addEvent(name, notify, msgId, paid, pw){
   name = name.trim();
   if (!name) throw new Error("イベント名を入力してください。");
   if (name.length > 60) throw new Error("イベント名は60文字以内にしてください。");
+  if (paid && (typeof pw !== "string" || pw.length < 4 || pw.length > 64)) throw new Error("有料にするには、パスワードを4〜64文字で入力してください。");
   let slug; do { slug = randomSlug(); } while (slugTaken(slug, null));
   await setDoc(doc(db, "events", slug), { title: name, description: "", slug, status: "open", createdAt: serverTimestamp() });
+  if (paid) {   // 有料(パスワードあり)。保存できなかったら、追加そのものを取り消す(パスワードなしのまま公開されないように)
+    try { await pushApi("/api/event/password", { eventId: slug, enabled: true, password: pw }); }
+    catch(x){ await deleteDoc(doc(db, "events", slug)).catch(() => {}); throw new Error("パスワードを保存できなかったため、追加を取り消しました: " + (x && x.message || x)); }
+  }
   await loadEvents(slug);
   if (!notify) return say(msgId, "追加しました。", "ok");
   say(msgId, "追加しました。通知を送っています…", "ok");
@@ -599,20 +585,34 @@ function eventRow(e){
   const row = el("div", { className: "erow" });
   const editBtn = iconBtn("edit", "編集"), delBtn = iconBtn("trash", "削除", "sub ibtn danger");
   const show = () => row.replaceChildren(
-    el("div", { className: "einfo" }, el("div", { className: "etitle", textContent: (e.title || e.id) + (e.status === "open" ? "" : "(終了)") }), el("div", { className: "elink", textContent: "link=" + linkOf(e) })),
+    el("div", { className: "einfo" }, el("div", { className: "etitle", textContent: (e.title || e.id) + (e.passwordRequired ? "(有料)" : "") + (e.status === "open" ? "" : "(終了)") }), el("div", { className: "elink", textContent: "link=" + linkOf(e) })),
     el("div", { className: "eact" }, editBtn, delBtn));
   editBtn.onclick = () => {
     openEditor(show);
     const name = el("input", { type: "text", maxLength: 60, value: e.title || "" }), slug = el("input", { type: "text", maxLength: 40, value: linkOf(e) });
+    const kind = el("select", {}, el("option", { value: "free", textContent: "無料(誰でも応募できる)" }), el("option", { value: "paid", textContent: "有料(パスワードが必要)" }));
+    kind.value = e.passwordRequired ? "paid" : "free";
+    const pw = el("input", { type: "text", maxLength: 64, autocomplete: "off", placeholder: e.passwordRequired ? "パスワードを変えるときだけ入力" : "パスワード(4〜64文字)" });
+    const pwBox = el("div", { className: e.passwordRequired ? "" : "hide" }, el("label", { textContent: "パスワード" }), pw);
+    kind.onchange = () => pwBox.classList.toggle("hide", kind.value !== "paid");
     const ok = el("button", { textContent: "保存" }), cancel = el("button", { className: "sub", textContent: "キャンセル" }), err = el("div", { className: "msg err" });
     const save = async () => {
       const t = name.value.trim(), sl = slug.value.trim(), changed = sl !== linkOf(e);
       if (!t) return void (err.textContent = "イベント名を入力してください。");
       if (!validSlug(sl)) return void (err.textContent = "リンクは、英数字と - _ のみ(2〜40文字、__ は不可)で入力してください。");
       if (changed && slugTaken(sl, e.id)) return void (err.textContent = "そのリンクはすでに使われています。別の文字にしてください。");
+      const paid = kind.value === "paid", pwv = pw.value;
+      if (paid && !e.passwordRequired && !pwv) return void (err.textContent = "有料にするには、パスワードを入力してください。");
+      if (paid && pwv && (pwv.length < 4 || pwv.length > 64)) return void (err.textContent = "パスワードは、4〜64文字で入力してください。");
       if (changed && !confirm("リンクを変えると、これまで配ったリンク(link=" + linkOf(e) + ")は開けなくなります。変更しますか?")) return;
       ok.disabled = true; err.textContent = "";
-      try { await updateDoc(doc(db, "events", e.id), { title: t, slug: sl }); await loadEvents(cur); renderPanel(); say("evPanelMsg", "変更を保存しました。", "ok"); }
+      try {
+        if (paid && pwv) await pushApi("/api/event/password", { eventId: e.id, enabled: true, password: pwv });   // 有料にする・パスワードを変える
+        else if (!paid && e.passwordRequired) await pushApi("/api/event/password", { eventId: e.id, enabled: false });   // 無料に戻す
+        await updateDoc(doc(db, "events", e.id), { title: t, slug: sl });
+        await loadEvents(cur); renderPanel();
+        say("evPanelMsg", "変更を保存しました。" + (paid && pwv ? (e.passwordRequired ? "パスワードを変えました。" : "有料にしました。") : !paid && e.passwordRequired ? "無料に戻しました。" : ""), "ok");
+      }
       catch(x){ err.textContent = errText(x); ok.disabled = false; console.error(x); }
     };
     ok.onclick = save; cancel.onclick = show; name.onkeydown = slug.onkeydown = k => { if (k.key === "Enter") save(); };
@@ -620,6 +620,8 @@ function eventRow(e){
       el("label", { textContent: "イベント名" }), name,
       el("label", { textContent: "リンク(link= の右の文字)" }), el("div", { className: "linkrow" }, el("span", { textContent: "link=" }), slug),
       el("div", { className: "sub-t", textContent: "リンクを変えると、これまで配ったリンクは使えなくなります。" }),
+      el("label", { textContent: "応募の種類" }), kind, pwBox,
+      el("div", { className: "sub-t", textContent: "有料にすると、パスワードが合っている人だけが応募できます。パスワードを変えると、これまで確認が済んでいた人も、新しいパスワードが必要になります。" }),
       el("div", { className: "row" }, ok, cancel), err));
     name.focus();
   };
@@ -664,12 +666,13 @@ function closePanel(){
 $("evEditBtn").onclick = openPanel;
 $("evPanelClose").onclick = closePanel; sheetBack.onclick = closePanel;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
-const closeAdd = () => { $("evPanelAddForm").classList.add("hide"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; };
+const closeAdd = () => { $("evPanelAddForm").classList.add("hide"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; $("evPanelKind").value = "free"; $("evPanelPw").value = ""; $("evPanelPw").classList.add("hide"); };
+$("evPanelKind").onchange = () => $("evPanelPw").classList.toggle("hide", $("evPanelKind").value !== "paid");
 $("evPanelAddBtn").onclick = () => { openEditor(closeAdd); $("evPanelAddForm").classList.remove("hide"); $("evPanelName").focus(); };
 $("evPanelAddCancel").onclick = () => { closeAdd(); if (closeEditor === closeAdd) closeEditor = null; };
 const panelAdd = async () => {
   const btn = $("evPanelAddOk"); btn.disabled = true;
-  try { await addEvent($("evPanelName").value, $("evPanelNotify").checked, "evPanelMsg"); $("evPanelName").value = ""; $("evPanelNotify").checked = false; $("evPanelAddForm").classList.add("hide"); renderPanel(); }
+  try { await addEvent($("evPanelName").value, $("evPanelNotify").checked, "evPanelMsg", $("evPanelKind").value === "paid", $("evPanelPw").value); closeAdd(); renderPanel(); }
   catch(e){ say("evPanelMsg", e.message && !e.code ? e.message : errText(e), "err"); console.error(e); }
   btn.disabled = false;
 };
