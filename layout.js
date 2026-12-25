@@ -290,7 +290,7 @@ export function buildAdmin(){
 <input id="adTitle" placeholder="サイトの名前" maxlength="50" style="width:100%;margin-bottom:8px">
 <input id="adDesc" placeholder="説明(省略できます)" maxlength="100" style="width:100%;margin-bottom:8px">
 <input id="adUrl" type="url" placeholder="サイトのURL" style="width:100%;margin-bottom:8px">
-<input id="adImage" type="url" placeholder="画像のURL(省略できます)" style="width:100%;margin-bottom:8px">
+<input id="adImage" type="url" placeholder="画像のURL(省略可・16:9推奨)" style="width:100%;margin-bottom:8px">
 <button id="adAdd">追加する</button>
 <div class="msg" id="adMsg"></div>
 <div id="adList"></div>
