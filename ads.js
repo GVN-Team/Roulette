@@ -13,7 +13,7 @@ try {
       link.href = a.url; link.target = "_blank"; link.rel = "noopener";
       if (https(a.image)) { const img = make("img", "display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:8px"); img.src = a.image; img.alt = ""; link.append(img); }
       const text = make("div", "min-width:0;overflow-wrap:anywhere");
-      text.append(make("b", "display:block", a.title), make("span", "font-size:13px;opacity:.8", a.desc || ""));
+      text.append(make("b", "display:block", a.title), make("span", "display:block;font-size:13px;opacity:.8", a.desc || ""), make("span", "display:block;margin-top:4px;font-size:12px;opacity:.7", "↗\uFE0E " + a.url));
       link.append(text); box.append(link);
     }
     document.body.append(box);
