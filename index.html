@@ -33,6 +33,7 @@ h2{font-size:18px;margin:0 0 10px}
 .boot{padding:56px 16px;text-align:center;color:var(--sub);font-weight:700;min-height:40vh}
 .brand{display:flex;align-items:center;gap:12px;margin:8px 0 14px}
 .brand>div{flex:1;min-width:0}
+.brand .home{flex:1;min-width:0;display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none}
 .set-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .set-row b{font-size:14px;text-align:right;overflow-wrap:anywhere}
 .set-btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
@@ -278,7 +279,8 @@ async function loadList(){
         rows = s.docs.map(d => ({ id: d.id, ...d.data() }));
       } catch(e){ if (!slow(e)) throw e; console.warn("SDKが遅いのでRESTで読みます: events"); rows = await restList(); }
       rows.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
-      const slim = rows.map(r => ({ id: r.slug || r.id, title: r.title || r.id, sub: plain(r.description) }));
+      const slim = rows.filter(r => !r.passwordRequired).map(   // 有料(パスワードあり)のイベントは、一覧に出さない
+        r => ({ id: r.slug || r.id, title: r.title || r.id, sub: plain(r.description) }));
       store.set("rl:list", { t: Date.now(), rows: slim });
       paintList(slim);
     } catch(e){
@@ -291,7 +293,7 @@ async function loadList(){
   await refresh();
 }
 
-const slimEv = d => ({ title: d.title || "", description: d.description || "", status: d.status || "closed", freeLimit: d.freeLimit || 0, freeCount: d.freeCount || 0 });
+const slimEv = d => ({ title: d.title || "", description: d.description || "", status: d.status || "closed", freeLimit: d.freeLimit || 0, freeCount: d.freeCount || 0, passwordRequired: d.passwordRequired === true, pwver: d.pwver || "" });
 async function loadEvent(){
   if (!link) return loadList();
   $("backLink").classList.remove("hide");
@@ -309,6 +311,7 @@ async function loadEvent(){
       const fresh = slimEv(found.data), changed = JSON.stringify(fresh) !== JSON.stringify(ev) || eventId !== found.id;
       ev = fresh; eventId = found.id; store.set("rl:ev:" + link, { t: Date.now(), ev, id: eventId });
       paintEvent(ev);
+      paintPw();   // 有料イベントなら、応募する前にパスワード欄を出す
       if (changed && auth.currentUser) refreshUser(auth.currentUser);   // 開催状況や無料枠が変わっていたら、表示を更新する
     } catch(e){
       if (!cached) { $("evTitle").textContent = "読み込みに失敗しました"; $("evErr").textContent = errText(e); }
@@ -669,7 +672,7 @@ $("submitBtn").onclick = async () => {
       catch(e){ if (!slow(e)) throw e; step = "応募(別方式)"; say("通信が遅いため、別の方式で送信しています…"); res = await restCreate(user, name, contact, receive, roleTarget); }
       if (res.state === "full") say("無料枠は満員になりました。有料応募を希望する場合は、TikTokのDMへ。", "err");
       else if (res.state === "exists") { myEntry = res.data; showApplied(); }
-      else { myEntry = res.data; showApplied(); say("応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok"); }
+      else { myEntry = res.data; showApplied(); say(ev && ev.passwordRequired ? "応募を受け付けました!" : "応募を受け付けました!有料応募を希望する場合は、TikTokのDMへ。", "ok"); }
     }
   } catch(e){
     if (e.pw) say(e.message, "err");

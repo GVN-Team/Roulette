@@ -38,7 +38,7 @@ function mount(html){
 
 export function buildPublic(){
   mount(`
-<header class="brand"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div><button class="qrbtn hide" id="setBtn" aria-label="設定">${ICONS.gear}</button><button class="qrbtn hide" id="dmBtn" aria-label="DMとお問い合わせ">${ICONS.mail}<span class="dmbadge hide" id="dmBadge"></span></button><button class="qrbtn" id="qrBtn" aria-label="QRコードを表示" aria-haspopup="dialog">${ICONS.qr}</button></header>
+<header class="brand"><a class="home" href="/" aria-label="Rouletterのホームへ"><img src="/favicon.svg" alt=""><div><h1>Rouletter</h1><div class="kana">ルーレッター</div></div></a><button class="qrbtn hide" id="setBtn" aria-label="設定">${ICONS.gear}</button><button class="qrbtn hide" id="dmBtn" aria-label="DMとお問い合わせ">${ICONS.mail}<span class="dmbadge hide" id="dmBadge"></span></button><button class="qrbtn" id="qrBtn" aria-label="QRコードを表示" aria-haspopup="dialog">${ICONS.qr}</button></header>
 
 <div class="qr-back hide" id="qrBack"></div>
 <div class="qr-sheet hide" id="qrSheet" role="dialog" aria-modal="true" aria-labelledby="qrTitle">
