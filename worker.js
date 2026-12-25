@@ -100,9 +100,9 @@ async function hmac(env, data) {
 }
 
 // Firestore(REST)にサービスアカウントとして書き込む
-async function firestoreToken(sa) {
+async function firestoreToken(sa, scope = "https://www.googleapis.com/auth/datastore") {
   const now = Math.floor(Date.now() / 1000);
-  const assertion = await signJwt(sa, { iss: sa.client_email, scope: "https://www.googleapis.com/auth/datastore", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 });
+  const assertion = await signJwt(sa, { iss: sa.client_email, scope, aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 });
   const r = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
@@ -113,6 +113,18 @@ async function firestoreToken(sa) {
 }
 const fsUrl = (sa, path) => `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/${path}`;
 const fsDoc = (obj) => ({ fields: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, v instanceof Date ? { timestampValue: v.toISOString() } : { stringValue: String(v) }])) });
+
+// uidから、登録されているメールアドレスを調べる(Firebase Authentication。管理画面のブラックリスト用)
+async function lookupEmails(sa, uids) {
+  const at = await firestoreToken(sa, "https://www.googleapis.com/auth/identitytoolkit"), emails = {};
+  for (let i = 0; i < uids.length; i += 100) {
+    const r = await fetch("https://identitytoolkit.googleapis.com/v1/projects/" + sa.project_id + "/accounts:lookup", {
+      method: "POST", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" }, body: JSON.stringify({ localId: uids.slice(i, i + 100) }) });
+    if (!r.ok) throw httpErr(502, "メールアドレスの取得に失敗しました(" + r.status + ")");
+    for (const u of (await r.json()).users || []) emails[u.localId] = u.email || (u.providerUserInfo || []).map((p) => p.email).find(Boolean) || "";
+  }
+  return emails;
+}
 
 // kind: "discord" か "chatter"。<kind>Links(1つのアカウントを複数のGoogleアカウントで使い回せないようにする)と、<kind>Verified(認証済みの印)に保存する
 async function saveVerified(sa, uid, who, kind = "discord") {
@@ -723,6 +735,13 @@ export default {
         if (it.type === 1) return json({ type: 1 }, 200, origin);   // 接続確認
         if (it.type === 2 && it.data && it.data.name === "add") return json(await handleAddCommand(env, it), 200, origin);
         return json({ type: 4, data: { content: "未対応の操作です。", flags: 64 } }, 200, origin);
+      }
+      if (url.pathname === "/api/blacklist/emails" && request.method === "POST") {   // ブラックリストの人のメールアドレス(管理者のみ)
+        if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
+        const sa = loadServiceAccount(env); await requireAdmin(request, sa);
+        const b = await request.json().catch(() => ({}));
+        const uids = (Array.isArray(b.uids) ? b.uids : []).filter((x) => typeof x === "string" && x && x.length <= 128).slice(0, 500);
+        return json({ emails: await lookupEmails(sa, uids) }, 200, origin);
       }
       if (url.pathname === "/api/discord/register-commands" && request.method === "POST") {   // /add の登録(管理者のみ)
         if (!env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "サーバーのシークレット未設定: FIREBASE_SERVICE_ACCOUNT" }, 500, origin);
