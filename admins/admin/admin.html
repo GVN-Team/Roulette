@@ -137,7 +137,7 @@ function showFatal(msg){
 window.addEventListener("error", e => { if (e.error) showFatal("エラー: " + (e.error.message || e.message)); });
 window.addEventListener("unhandledrejection", e => showFatal("エラー: " + ((e.reason && e.reason.message) || e.reason)));
 // layout.js と admin.html は、同じ版で上げる必要がある
-const LAYOUT_NEEDED = 17;
+const LAYOUT_NEEDED = 18;
 if (Layout.LAYOUT_VERSION !== LAYOUT_NEEDED) throw new Error("画面の部品(layout.js)の版が合っていません。Frontendブランチに、layout.js と admin.html を一緒に上げ直してください。(必要な版:" + LAYOUT_NEEDED + " / いまの版:" + (Layout.LAYOUT_VERSION ?? "なし") + ")");
 
 buildAdmin();   // レイアウトをJavaScriptで組み立てる
@@ -162,7 +162,7 @@ const errText = e => (e && e.code === "permission-denied") ? "権限がありま
 const say = (id, text, kind) => { const m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); };
 
 // ── 画面の切り替え(左上の三本線のメニューから、項目ごとの画面を開く) ──
-const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", memberwatch: "サーバー監視", blacklist: "ブラックリスト", inbox: "お問い合わせ", push: "お知らせ通知" };
+const VIEWS = { events: "イベント設定", link: "リンクと開催状態", limit: "無料の参加人数", roulette: "ルーレット抽選", entries: "応募者", history: "当選履歴", winmail: "当選メール", winrole: "当選ロール", memberwatch: "サーバー監視", blacklist: "ブラックリスト", ads: "広告", inbox: "お問い合わせ", push: "お知らせ通知" };
 const NEEDS_EVENT = new Set(["events", "link", "limit", "roulette", "entries", "history"]);   // 対象のイベントを選ぶ欄を出す画面
 const drawer = $("drawer"), drawerBack = $("drawerBack"), menuBtn = $("menuBtn");
 drawer.inert = true;
@@ -190,6 +190,7 @@ function showView(name){
   if (name === "winrole") loadWinRole();
   if (name === "memberwatch") loadMemberWatch();
   if (name === "blacklist") loadBlacklist();
+  if (name === "ads") loadAds();
   closeMenu(); window.scrollTo(0, 0);
 }
 menuBtn.onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
@@ -312,6 +313,32 @@ $("mwRun").onclick = async () => {   // いますぐ1回確認して、結果の
   } catch(x){ $("mwNotes").textContent = "実行できませんでした: " + errText(x); }
   btn.disabled = false;
 };
+
+// ── 広告(自分のサイトの紹介) ──
+async function loadAds(){
+  try {
+    const rows = (await getDocs(collection(db, "ads"))).docs;
+    $("adList").replaceChildren(...rows.map(d => {
+      const del = el("button", { className: "sub", textContent: "削除" });
+      del.onclick = async () => {
+        if (!confirm("この広告を削除しますか?")) return;
+        try { await deleteDoc(doc(db, "ads", d.id)); await loadAds(); } catch(x){ say("adMsg", errText(x), "err"); }
+      };
+      return el("div", { style: "margin-top:12px;overflow-wrap:anywhere" }, el("div", { className: "n", textContent: d.data().title }), el("div", { className: "sub-t", textContent: d.data().url }), del);
+    }));
+  } catch(x){ say("adMsg", errText(x), "err"); }
+}
+document.addEventListener("click", async e => {
+  if (e.target.id !== "adAdd") return;
+  const v = id => $(id).value.trim();
+  const ad = { title: v("adTitle"), desc: v("adDesc"), url: v("adUrl"), image: v("adImage") };
+  if (!ad.title || !ad.url.startsWith("https://") || (ad.image && !ad.image.startsWith("https://"))) return say("adMsg", "名前と、https:// で始まるURLを入力してください。", "err");
+  try {
+    await addDoc(collection(db, "ads"), ad);
+    ["adTitle", "adDesc", "adUrl", "adImage"].forEach(id => $(id).value = "");
+    say("adMsg", "追加しました。", "ok"); await loadAds();
+  } catch(x){ say("adMsg", errText(x), "err"); }
+});
 
 // ── ブラックリスト(Discordの連携を合計5回解除した人。Workerが登録する。誤りは、ここで外せる) ──
 async function loadBlacklist(){
