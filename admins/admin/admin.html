@@ -322,6 +322,16 @@ async function loadBlacklist(){
   rows.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
   $("blInfo").textContent = rows.length ? "登録 " + rows.length + "件" : "ブラックリストに登録された人は、いません。";
   const box = $("blList"); box.replaceChildren();
+  // Discordの名前(discordLinks)と、登録メールアドレス(Workerに問い合わせる)。取れなくても、一覧は出す
+  const names = {}; let emails = {}, mailErr = false;
+  await Promise.all(rows.map(async r => {
+    try { const d = await getDoc(doc(db, "discordLinks", r.discordId)); if (d.exists()) names[r.discordId] = d.data().username || ""; } catch(x){ console.error(x); }
+  }));
+  if (rows.length) {
+    try { emails = (await pushApi("/api/blacklist/emails", { uids: rows.map(r => r.uid).filter(Boolean) })).emails || {}; }
+    catch(x){ mailErr = true; say("blErr", "メールアドレスを取得できませんでした: " + errText(x), "err"); }
+  }
+  box.replaceChildren();
   rows.forEach(r => {
     const when = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleString("ja-JP") : "";
     const del = el("button", { className: "sub", textContent: "解除する" });
@@ -333,7 +343,7 @@ async function loadBlacklist(){
         await b.commit(); await loadBlacklist();
       } catch(x){ say("blErr", errText(x), "err"); }
     };
-    box.append(el("div", { className: "item" }, el("div", { className: "n", textContent: "Discord ID: " + r.discordId }), el("div", { className: "sub-t", textContent: "連携解除 " + (r.count || "") + "回 ・ 登録: " + when }), del));
+    box.append(el("div", { className: "item" }, el("div", { className: "n", textContent: "Discord名: " + (names[r.discordId] || "不明") }), el("div", { className: "sub-t", textContent: "Discord ID: " + r.discordId }), el("div", { className: "sub-t", textContent: "メール: " + (mailErr ? "取得失敗" : emails[r.uid] || "なし") }), el("div", { className: "sub-t", textContent: "連携解除 " + (r.count || "") + "回 ・ 登録: " + when }), del));
   });
 }
 
