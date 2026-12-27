@@ -315,6 +315,13 @@ $("mwRun").onclick = async () => {   // いますぐ1回確認して、結果の
 };
 
 // ── 広告(自分のサイトの紹介) ──
+let adEditId = null;   // 編集中の広告(nullなら新規追加)
+function editAd(id, a){
+  adEditId = id;
+  $("adTitle").value = a.title || ""; $("adDesc").value = a.desc || ""; $("adUrl").value = a.url || ""; $("adImage").value = a.image || "";
+  $("adAdd").textContent = id ? "保存する" : "追加する";
+  if (id) { say("adMsg", "編集中です。直して「保存する」を押してください。", "ok"); $("adTitle").focus(); }
+}
 async function loadAds(){
   try {
     const rows = (await getDocs(collection(db, "ads"))).docs;
@@ -322,9 +329,11 @@ async function loadAds(){
       const del = el("button", { className: "sub", textContent: "削除" });
       del.onclick = async () => {
         if (!confirm("この広告を削除しますか?")) return;
-        try { await deleteDoc(doc(db, "ads", d.id)); await loadAds(); } catch(x){ say("adMsg", errText(x), "err"); }
+        try { await deleteDoc(doc(db, "ads", d.id)); if (adEditId === d.id) editAd(null, {}); await loadAds(); } catch(x){ say("adMsg", errText(x), "err"); }
       };
-      return el("div", { style: "margin-top:12px;overflow-wrap:anywhere" }, el("div", { className: "n", textContent: d.data().title }), el("div", { className: "sub-t", textContent: d.data().url }), del);
+      const edit = el("button", { className: "sub", textContent: "編集" });
+      edit.onclick = () => editAd(d.id, d.data());
+      return el("div", { style: "margin-top:12px;overflow-wrap:anywhere" }, el("div", { className: "n", textContent: d.data().title }), el("div", { className: "sub-t", textContent: d.data().url }), del, " ", edit);
     }));
   } catch(x){ say("adMsg", errText(x), "err"); }
 }
@@ -334,9 +343,10 @@ document.addEventListener("click", async e => {
   const ad = { title: v("adTitle"), desc: v("adDesc"), url: v("adUrl"), image: v("adImage") };
   if (!ad.title || !ad.url.startsWith("https://") || (ad.image && !ad.image.startsWith("https://"))) return say("adMsg", "名前と、https:// で始まるURLを入力してください。", "err");
   try {
-    await addDoc(collection(db, "ads"), ad);
-    ["adTitle", "adDesc", "adUrl", "adImage"].forEach(id => $(id).value = "");
-    say("adMsg", "追加しました。", "ok"); await loadAds();
+    const id = adEditId;
+    if (id) await updateDoc(doc(db, "ads", id), ad); else await addDoc(collection(db, "ads"), ad);
+    editAd(null, {});
+    say("adMsg", id ? "保存しました。" : "追加しました。", "ok"); await loadAds();
   } catch(x){ say("adMsg", errText(x), "err"); }
 });
 
